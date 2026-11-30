@@ -34,10 +34,28 @@ class Routes:
                     query = parse_qs(urlsplit(self.path).query)
                     version = int(query['library_version'][0]) if 'library_version' in query else None
                     page = int(query.get('download_page', ['0'])[0])
-                    state = self.server.app.snapshot(version, page, query.get('download_filter', ['all'])[0], query.get('grouped', ['0'])[0] == '1', json.loads(query.get('group_pages', ['{}'])[0]))
+                    state = self.server.app.snapshot(version, page, query.get('download_filter', ['all'])[0], query.get('grouped', ['0'])[0] == '1', json.loads(query.get('group_pages', ['{}'])[0]),
+                        download_page_size=int(query.get('download_page_size', ['50'])[0]),
+                        group_page_size=int(query.get('group_page_size', ['5'])[0]),
+                        download_search=query.get('download_search', [''])[0])
                     # Queue stores private URLs on disk; expose only status fields.
-                    state['downloads'] = [{k: v for k, v in e.items() if k in {'id', 'project', 'filename', 'status', 'bytes', 'total', 'message', 'destination', 'group_id'}} for e in state['downloads']]
+                    state['downloads'] = [{k: v for k, v in e.items() if k in {'id', 'project', 'filename', 'status', 'bytes', 'total', 'message', 'destination', 'group_id', 'held_reason'}} for e in state['downloads']]
                     self.send(200, state)
+                elif path == '/api/dashboard':
+                    self.send(200, self.server.app.dashboard.public())
+                elif path.startswith('/api/library/reconcile/'):
+                    service = self.server.app.reconciliation
+                    if service is None:
+                        raise ValueError('Library tools are not enabled.')
+                    query = parse_qs(urlsplit(self.path).query)
+                    job_id = query.get('job_id', [None])[0]
+                    if path.endswith('/status'):
+                        self.send(200, {'job': service.status(job_id)})
+                    elif path.endswith('/results'):
+                        self.send(200, service.inventory.results(job_id, int(query.get('page', ['0'])[0]),
+                            int(query.get('size', ['25'])[0]), query.get('search', [''])[0], query.get('outcome', ['all'])[0]))
+                    else:
+                        self.send(404, {'error': 'Not found'})
                 elif path == '/api/diagnostics':
                     import platform
                     import shutil
@@ -71,13 +89,16 @@ class Routes:
             except (ValueError, OSError) as exc:
                 self.send(400, {'error': str(exc) if isinstance(exc, ValueError) else 'Could not read application data.'})
             return
-        names = {'/': 'index.html', '/style.css': 'style.css'}
-        names.update({'/' + name: name for name in ('core.js', 'projects.js', 'downloads.js', 'render.js', 'details.js', 'browser.js', 'app.js')})
-        if path not in names:
+        # Vite assets live under a single public root; never fall back for unknown
+        # API paths or permit traversal/symlinks outside the built frontend.
+        from urllib.parse import unquote
+        root = (Path(__file__).parent / 'static').resolve()
+        relative = 'index.html' if path == '/' else unquote(path).lstrip('/')
+        asset = (root / relative).resolve()
+        if not asset.is_relative_to(root) or not asset.is_file() or asset.suffix not in {'.html', '.js', '.css', '.woff2', '.svg', '.ico'}:
             self.send(404, {'error': 'Not found'})
             return
-        asset = Path(__file__).parent / 'static' / names[path]
-        self.send(200, asset.read_bytes(), mimetypes.guess_type(asset.name)[0] or 'text/plain')
+        self.send(200, asset.read_bytes(), mimetypes.guess_type(asset.name)[0] or 'application/octet-stream')
 
     def do_POST(self):
         path = urlsplit(self.path).path
@@ -114,10 +135,12 @@ class Routes:
                     self.server.app.revoke_access_cookie(cookie['hi10_access'].value)
                 self.send(200, {}, extra={'Set-Cookie': 'hi10_access=; Max-Age=0; HttpOnly; SameSite=Strict; Path=/'})
                 return
-            self.send(200, self.server.app.action(path, data))
+            result = self.server.app.action(path, data)
+            accepted = path.startswith('/api/library/') and isinstance(result, dict) and result.get('state') in {'queued', 'discovering', 'matching', 'verifying', 'applying'}
+            self.send(202 if accepted else 200, result)
         except ValueError as exc:
             message = str(exc) if not isinstance(exc, json.JSONDecodeError) and 'http' not in str(exc) else 'Invalid JSON or action. Check your input and try again.'
-            self.send(400, {'error': message})
+            self.send(getattr(exc, 'status', 400), {'error': message})
         except (KeyError, TypeError):
             self.send(400, {'error': 'Invalid request. Check your input and selections.'})
         except OSError:

@@ -33,6 +33,8 @@ class RuntimeState:
                 entry.pop('variants', None)
                 entry['_detail'] = True
         self._queue_groups_cache = {}
+        self._eligibility_cache = {}
+        self._logical_selection_cache = {}
         self._positions = {}
         self._details = OrderedDict()
         self._summaries = {}
@@ -82,6 +84,11 @@ class RuntimeState:
                 save_json(self.access_sessions_path, {})
         for entry in self.items:
             entry.setdefault('id', self.entry_id(entry))
+        from .transfers import TransferRate, valid_settings
+        self.transfer_rate = TransferRate()
+        self.transfer_settings_path = self.config / 'transfer-settings.json'
+        self.transfer_settings = load_json(self.transfer_settings_path, valid_settings) if self.transfer_settings_path.exists() else {
+            'version': 1, 'speed_limit_kbps': 0, 'parallel_downloads': 1}
         from .monitoring import ProjectMonitoring
         self.monitoring = ProjectMonitoring(self)
 
@@ -165,9 +172,12 @@ class RuntimeState:
             project = self.get_project(project_id)
             summary = self.summary_for(project)
             self.catalog['projects'][self.project_position(project_id)]['_summary'] = summary
-            self.touch_library(project_id)
+            self.touch_library(project_id, preserve_selection=True)
 
-    def touch_library(self, project_id=None):
+    def touch_library(self, project_id=None, preserve_selection=False):
+        self._eligibility_cache.clear()
+        if not preserve_selection:
+            self._logical_selection_cache.clear()
         self.library_version += 1
         self._library_payload = None
         if project_id is None:
@@ -217,6 +227,11 @@ class RuntimeState:
 
     def write_index(self):
         data = {k: v for k, v in self.catalog.items() if k != 'manifest_signature'}
+        if self.reconciliation is not None:
+            data.update(completion_operation=self.reconciliation._active_operation, content_identity_version=1)
+        else:
+            data.pop('completion_operation', None)
+            data.pop('content_identity_version', None)
         data['schema_version'] = 2
         data['manifest_signature'] = list(self._manifest_signature or ())
         save_json(self.catalog_path, data)
@@ -271,10 +286,12 @@ class RuntimeState:
 
     def pending_count(self):
         excluded = set(self.catalog.get('excluded_ids', []))
-        return sum(e['status'] in {'queued', 'interrupted', 'failed'} and e.get('project_id') not in excluded for e in self.items)
+        return sum(e['status'] in {'queued', 'interrupted', 'failed'} and e.get('project_id') not in excluded
+                   and self.entry_eligible(e) for e in self.items)
 
     def save_queue(self):
         self._queue_groups_cache.clear()
+        self._eligibility_cache.clear()
         save_json(self.jobs_path, self.items)
 
     def set_schedule(self, value):
@@ -300,6 +317,8 @@ class RuntimeState:
 
     def start_due(self, now=None):
         with self.lock:
+            if self.reconciliation is not None and self.reconciliation.inventory.setting('maintenance_hold', False):
+                return False
             target = self.schedule.get('starts_at')
             if target is None or target > (time.time() if now is None else now):
                 return False

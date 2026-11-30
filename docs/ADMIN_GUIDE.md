@@ -105,10 +105,10 @@ claim is made that every NAS/NFS/SMB setup is supported.
 ## Validation commands
 
 ```
+pnpm --dir frontend install --frozen-lockfile
+pnpm --dir frontend test
+pnpm --dir frontend build
 python -m unittest discover -s tests -q
-for script in src/hi10_downloader/static/*.js; do node --check "$script"; done
-node tests/test_polling.cjs
-node tests/test_ui_state.cjs
 python tests/benchmark.py
 python tests/e2e.py
 python scripts/container_smoke.py --engine podman --image localhost/hi10-downloader:beta
@@ -194,6 +194,14 @@ Files with one link have no extra request. Explicitly edited queue URLs stay
 authoritative and bypass alternative selection. Existing queues reuse alternatives
 from cached scan data when available. Rescan a project to refresh changed upstream
 links; adding it to the queue again refreshes pending records without duplicates.
+Requeuing skips files recognized as complete by the saved manifest and present at
+their recorded destination, even after completed queue history is cleared. Missing
+files can be queued again. Rescans retain the project's existing destination folder
+when its page title changes. This does not merge different filenames or releases.
+Changing a mirror URL does not reset completion for the same recorded local path.
+Download workers verify the recorded size and SHA256 before reusing an existing
+file, regardless of its old source URL. Changed or untracked files are preserved
+and reported for attention.
 Older CLI plans can reuse their recorded variants, without changing queued quality.
 
 Link-check progress and the final count are shown in expanded queue-row details.
@@ -226,3 +234,39 @@ scheduler pass, with a 15-minute minimum interval. Limits: 200 monitored project
 queue/files but prevents future automatic starts. A currently transferring file
 may finish. Re-enabling an unmonitored project resets its tracked history; verified
 files and existing queue entries still prevent duplicates.
+
+## Download transfer settings
+
+In Downloads, Settings contains a saved download speed limit in kbps and a maximum
+parallel file count. The speed is a total budget shared by all transfers in the
+batch, measured in decimal kilobits per second (1,000 bits per kilobit). For example,
+8,000 kbps is approximately 1 MB/s; it is not 8,000 KB/s. Zero means unlimited.
+Allowed speed values are integers from 0 to 10,000,000; parallel count is 1 to 8.
+Defaults retain the prior behavior: unlimited bandwidth and one file at a time.
+
+Settings are kept privately in appdata/transfer-settings.json with schema checks,
+backup recovery and the existing durable transaction mechanism. Save transfer
+settings does not start downloads or alter a schedule. A batch captures its limits
+when started; edits apply to the next batch, including manual, selected, retry,
+scheduled and monitoring starts. Stop and restart the batch to change its limits.
+Stop cancels active transfers and retains pending files. Parallel workers preserve
+per-file failures and serialize queue/manifest writes. More workers consume more
+network connections, memory and disk bandwidth.
+
+Limiting uses a shared cancellable byte budget with read chunks up to 64 KiB.
+At low limits, chunks shrink so a reservation from every worker fits within
+roughly 250 ms. Unlimited downloads report incoming chunks without buffering
+1 MiB before updating their progress. Socket and
+HTTP buffering can create short bursts; this is an application throughput target,
+not a packet shaper. Metadata/mirror probes are outside the video byte budget.
+The existing six-hour per-file deadline still applies at low speed limits. Failed
+or interrupted files retain the existing manual retry/restart behavior.
+
+
+The Downloads action toolbar shows Overall speed in B/s, KB/s or MB/s. This is a
+combined video transfer rate across every worker, independent of queue filters
+and pagination, averaged over the last five seconds. It updates with active job
+polling (about 1.5 seconds), decays to zero after a stall and shows zero immediately
+when a batch stops. Retries count newly transferred bytes; verified existing files
+are not counted as network transfers. Measurements stay in memory in fixed 250 ms
+buckets, reset on each batch, and are not saved in appdata.
