@@ -52,6 +52,7 @@ jobs:
           docker run --rm --entrypoint python -v "$PWD/tests:/tests:ro" -v "$PWD/unraid:/unraid:ro" -v "$PWD/scripts:/scripts:ro" "$CANDIDATE" -m unittest discover -s /tests -q > artifacts/unit-tests.txt 2>&1
           cat artifacts/unit-tests.txt
           docker run --rm --shm-size=1g --entrypoint python -v "$PWD/tests:/tests:ro" "$CANDIDATE" /tests/e2e.py > artifacts/browser-ui.txt 2>&1
+          docker run --rm --shm-size=1g --entrypoint python -v "$PWD/tests:/tests:ro" "$CANDIDATE" /tests/e2e_reconciliation.py > artifacts/browser-reconciliation.txt 2>&1
           docker run --rm --shm-size=1g --entrypoint python -v "$PWD/tests:/tests:ro" -v "$PWD/browser-extension:/browser-extension:ro" "$CANDIDATE" /tests/e2e_session_export.py > artifacts/browser-extension.txt 2>&1
           docker run --rm --entrypoint python -v "$PWD/tests:/tests:ro" "$CANDIDATE" /tests/benchmark.py > artifacts/benchmark.json
           python3 scripts/container_smoke.py --image "$CANDIDATE" > artifacts/lifecycle-99.txt 2>&1

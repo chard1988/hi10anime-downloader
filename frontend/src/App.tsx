@@ -5,6 +5,9 @@ import type { QueueQuery } from '@/types'
 import { AppSidebar, type View } from '@/components/app-sidebar'
 import { ThemeSwitcher } from '@/components/theme-switcher'
 import { LoginForm } from '@/components/login-form'
+const DashboardPage = lazy(() =>
+  import('@/components/dashboard-page').then((module) => ({ default: module.DashboardPage })),
+)
 const ProjectsPage = lazy(() =>
   import('@/components/projects-page').then((module) => ({ default: module.ProjectsPage })),
 )
@@ -29,7 +32,7 @@ import { Skeleton } from '@/components/ui/skeleton'
 import { toast } from '@/components/ui/toast'
 
 export default function App() {
-  const [view, setView] = useState<View>('projects'),
+  const [view, setView] = useState<View>('dashboard'),
     [query, setQuery] = useState<QueueQuery>({
       page: 0,
       pageSize: 25,
@@ -38,7 +41,7 @@ export default function App() {
       search: '',
       groups: {},
     })
-  const [visited, setVisited] = useState<Set<View>>(new Set(['projects']))
+  const [visited, setVisited] = useState<Set<View>>(new Set(['dashboard']))
   const navigate = (next: View) => {
     setVisited((old) => new Set([...old, next]))
     setView(next)
@@ -84,21 +87,23 @@ export default function App() {
       </main>
     )
   return (
-    <SidebarProvider>
+    <SidebarProvider className="h-dvh min-h-0 overflow-hidden">
       <AppSidebar view={view} onView={navigate} app={app} />
-      <SidebarInset className="min-w-0">
-        <header className="flex min-h-16 flex-wrap items-center gap-3 border-b px-4 lg:px-6">
+      <SidebarInset className="min-h-0 min-w-0 overflow-hidden">
+        <header className="flex min-h-16 shrink-0 flex-wrap items-center gap-3 border-b px-4 lg:px-6">
           <SidebarTrigger />
           <Separator orientation="vertical" className="h-4" />
           <Breadcrumb className="mr-auto">
             <BreadcrumbList>
               <BreadcrumbItem>
                 <BreadcrumbPage>
-                  {view === 'projects'
-                    ? 'Project library'
-                    : view === 'downloads'
-                      ? 'Downloads'
-                      : 'Account & session'}
+                  {view === 'dashboard'
+                    ? 'Dashboard'
+                    : view === 'projects'
+                      ? 'Project library'
+                      : view === 'downloads'
+                        ? 'Downloads'
+                        : 'Account & session'}
                 </BreadcrumbPage>
               </BreadcrumbItem>
             </BreadcrumbList>
@@ -116,7 +121,7 @@ export default function App() {
           <ThemeSwitcher />
         </header>
         {state.job.running && (
-          <div className="flex flex-wrap items-center gap-3 border-b px-4 py-2 text-sm lg:px-6">
+          <div className="flex shrink-0 flex-wrap items-center gap-3 border-b px-4 py-2 text-sm lg:px-6">
             <Loader2 className="size-4 animate-spin text-primary" />
             <span className="min-w-0 flex-1 truncate">{state.job.message}</span>
             {state.job.total > 0 && (
@@ -137,8 +142,9 @@ export default function App() {
             )}
           </div>
         )}
-        <main className="flex-1 p-4 md:p-6 lg:p-8">
+        <main className="min-h-0 flex-1 overflow-y-auto overscroll-contain p-4 md:p-6 lg:p-8">
           <Suspense fallback={<Skeleton className="h-64 w-full" />}>
+            {view === 'dashboard' && <DashboardPage app={app} />}
             <section hidden={view !== 'projects'}>
               {visited.has('projects') && (
                 <ProjectsPage app={app} onDownloads={() => navigate('downloads')} />
@@ -154,7 +160,7 @@ export default function App() {
             </section>
           </Suspense>
         </main>
-        <footer className="border-t px-6 py-4 text-xs text-muted-foreground">
+        <footer className="shrink-0 border-t px-6 py-4 text-xs text-muted-foreground">
           Hi10 Download Manager · Your library, your server.
         </footer>
       </SidebarInset>

@@ -219,6 +219,7 @@ export function DownloadsPage({
                 disabled={
                   !['queued', 'failed', 'interrupted'].includes(item.status) ||
                   !app.canStart ||
+                  !!item.held_reason ||
                   pending
                 }
                 onClick={() =>
@@ -287,6 +288,7 @@ export function DownloadsPage({
                 </p>
               </div>
             )}
+            {item.held_reason && <p className="text-muted-foreground">{item.held_reason}</p>}
           </div>
         </TableCell>
       </TableRow>
@@ -392,12 +394,23 @@ export function DownloadsPage({
           label="Queue status"
           value={query.filter}
           onChange={(filter) => setQuery({ ...query, filter, page: 0, groups: {} })}
-          options={['all', 'queued', 'downloading', 'failed', 'interrupted', 'complete'].map(
-            (value) => ({
-              value,
-              label: value === 'all' ? 'All items' : value[0].toUpperCase() + value.slice(1),
-            }),
-          )}
+          options={[
+            'all',
+            'queued',
+            'downloading',
+            'failed',
+            'interrupted',
+            'complete',
+            ...(state.library_tools ? ['superseded'] : []),
+          ].map((value) => ({
+            value,
+            label:
+              value === 'all'
+                ? 'All items'
+                : value === 'superseded'
+                  ? 'Superseded or held'
+                  : value[0].toUpperCase() + value.slice(1),
+          }))}
         />
         <Button
           variant="outline"

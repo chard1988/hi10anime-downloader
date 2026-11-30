@@ -1,4 +1,7 @@
 export type Project = {
+  needs_verification?: number
+  eligible_missing?: number
+  identity_error?: string | null
   id: string
   title: string
   url: string
@@ -31,6 +34,7 @@ export type Job = {
   project_ids?: string[]
 }
 export type QueueItem = {
+  held_reason?: string
   id: string
   group_id: string
   filename: string
@@ -60,6 +64,8 @@ export type Monitoring = {
   message: string
 }
 export type AppState = {
+  library_tools?: boolean
+  library_automatic_hold?: boolean
   projects: Project[]
   project_updates: Project[]
   library_version: number

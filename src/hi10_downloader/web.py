@@ -88,11 +88,17 @@ class Application(RuntimeState):
         format_path = config / 'state-format.json'
         if format_path.exists():
             state_format = load_json(format_path, lambda d: isinstance(d, dict) and type(d.get('version')) is int)
-            if state_format.get('version') not in {1, 2, 3}:
+            if state_format.get('version') not in {1, 2, 3, 4}:
                 raise ValueError('Unsupported appdata version. Use a compatible image or restore a backup.')
-        save_json(format_path, {'version': 3})
+        self.reconciliation = None
+        if format_path.exists() and load_json(format_path).get('version') == 4 and not (config / 'library-index.sqlite3').is_file():
+            raise ValueError('Library completion index is missing. Restore the complete appdata backup before starting.')
+        self.reconciliation_enabled = os.environ.get('HI10_RECONCILIATION', '') == '1' or (format_path.exists() and load_json(format_path).get('version') == 4)
+        save_json(format_path, {'version': 4 if format_path.exists() and load_json(format_path).get('version') == 4 else 3})
         self.state_path = config / 'session.json'
         self.catalog_path = config / 'library.json'
+        from .dashboard import Dashboard
+        self.dashboard = Dashboard(config, output)
         self.lock = RLock()
         self.cancel = Event()
         self.download_cancel = Event()
@@ -119,6 +125,21 @@ class Application(RuntimeState):
             print('Web interface password is stored in the private appdata web-password.json file.', flush=True)
 
         self.init_runtime()
+        if self.reconciliation_enabled:
+            from .reconciliation import Reconciliation
+            self.reconciliation = Reconciliation(self)
+            compatible = (self.catalog.get('completion_operation') == self.reconciliation._active_operation
+                          and self.catalog.get('content_identity_version') == 1)
+            try:
+                self.reconciliation.check_root(force=True)
+            except (ValueError, OSError):
+                compatible = False
+            if not compatible:
+                self._summaries.clear()
+            self.touch_library()
+        elif self.catalog.get('content_identity_version'):
+            self._summaries.clear()
+            self.touch_library()
 
     def save_catalog(self, project=None):
         if project is not None:
@@ -186,6 +207,10 @@ class Application(RuntimeState):
         variants = project.get('variants', [])
         if not include_disabled and project.get('sections') and 'selected_sections' in project:
             variants = [v for v in variants if v.get('section_id') in project['selected_sections']]
+        if self.reconciliation is not None:
+            from .content_identity import select_content
+            return select_content(variants, project['id'], project.get('preferred', self.catalog.get('default_quality', 0)),
+                                  project.get('choices', {}), project.get('section_qualities', {}), self.reconciliation.aliases(project['id']))
         return select_files(variants, project.get('preferred', self.catalog.get('default_quality', 0)),
                             project.get('choices', {}), project.get('section_qualities', {}))
 
@@ -232,7 +257,20 @@ class Application(RuntimeState):
         labels = {urljoin(LIST_URL, a['href']).split('#')[0]: a.get_text(' ', strip=True) for a in soup.select('#urlContainer a[href]')}
         with self.lock:
             old = {p['url']: p for p in self.catalog['projects']}
-            self.catalog['projects'] = [old.get(url, {'id': ident(url), 'url': url, 'title': labels.get(url) or urlsplit(url).path.strip('/'), 'scanned': False, 'variants': [], 'choices': {}}) for url in urls]
+            projects = []
+            for url in urls:
+                project = old.get(url)
+                if project is None:
+                    project = {'id': ident(url), 'url': url, 'title': labels.get(url) or urlsplit(url).path.strip('/'), 'scanned': False, 'variants': [], 'choices': {}}
+                    stub = self.project_dir / (project['id'] + '.json')
+                    if self.catalog.get('catalog_reset') and stub.exists():
+                        saved = load_json(stub)
+                        for key in ('folder', 'preferred', 'choices', 'selected_sections', 'section_qualities'):
+                            if key in saved:
+                                project[key] = saved[key]
+                        save_json(stub, project)
+                projects.append(project)
+            self.catalog['projects'] = projects
             self.save_catalog()
             self.job.update(done=len(urls), total=len(urls), message=f'Loaded {len(urls)} projects. Scan pages to detect files.')
 
@@ -279,6 +317,11 @@ class Application(RuntimeState):
         return self.cached_manifest()
 
     def is_complete(self, project, item, manifest):
+        if self.reconciliation is not None:
+            evidence = self.reconciliation.lookup(project, item)
+            if evidence is not None:
+                from .reconciliation import SATISFIED
+                return evidence['outcome'] in SATISFIED
         target = child_path(file_folder(self.output, project['folder'], item), item['filename'])
         key = str(target.relative_to(self.output))
         record = manifest.get(key)
@@ -292,13 +335,24 @@ class Application(RuntimeState):
         project = self.load_project(project)
         files = self.selected(project) if project.get('scanned') else []
         complete = sum(self.is_complete(project, item, self._manifest_cache) for item in files)
+        attention = 0
+        if self.reconciliation is not None:
+            from .reconciliation import HELD
+            attention = sum(bool((row := self.reconciliation.lookup(project, item)) and row['outcome'] in HELD) for item in files)
+            from .content_identity import selection_issue
+            identity_error = selection_issue(project, self.reconciliation.aliases(project['id']))
+            if identity_error:
+                attention = max(attention, 1)
+        else:
+            identity_error = None
         summary = {k: project.get(k) for k in ('id', 'title', 'url', 'scanned', 'error')} | {
             'excluded': project_id in self.catalog.get('excluded_ids', []),
             'count': len(files) if project.get('scanned') else None,
             'remaining': len(files) - complete if project.get('scanned') else None,
             'qualities': sorted({v['resolution'] for v in project.get('variants', [])}, reverse=True),
             'preferred': project.get('preferred', self.catalog.get('default_quality', 0)),
-            'complete': complete, 'section_count': len(project.get('sections', [])),
+            'complete': complete, 'needs_verification': attention, 'identity_error': identity_error,
+            'eligible_missing': 0 if identity_error else max(0, len(files) - complete - attention), 'section_count': len(project.get('sections', [])),
             'selected_section_count': len(project.get('selected_sections', project.get('sections', [])))}
         self._summaries[project_id] = summary
         return summary
@@ -317,7 +371,9 @@ class Application(RuntimeState):
                     else:
                         projects.append(self.summary_for(entry))
                 self._library_payload = projects
-            if download_filter not in {'all', 'queued', 'downloading', 'complete', 'failed', 'interrupted'}:
+            if not self._restoring:
+                self.dashboard.observe(self._library_payload)
+            if download_filter not in {'all', 'queued', 'downloading', 'complete', 'failed', 'interrupted', 'superseded'}:
                 raise ValueError('Choose a valid queue filter.')
             if type(download_page_size) is not int or download_page_size not in {5, 10, 25, 50, 100}:
                 raise ValueError('Choose a supported item page size.')
@@ -329,7 +385,8 @@ class Application(RuntimeState):
             cache_key = (download_filter, search, id(self.items), self.library_version)
             cached = self._queue_groups_cache.get(cache_key)
             if cached is None:
-                filtered = [e for e in self.items if (download_filter == 'all' or e['status'] == download_filter)
+                filtered = [e for e in self.items if (download_filter == 'all' or e['status'] == download_filter or
+                            download_filter == 'superseded' and e['status'] in {'queued', 'failed', 'interrupted'} and not self.entry_eligible(e))
                             and (not search or search in e.get('filename', '').casefold() or search in e.get('project', '').casefold())]
                 groups = {}
                 for entry in filtered:
@@ -362,6 +419,8 @@ class Application(RuntimeState):
             downloads = []
             for entry in page_entries:
                 public = {k: v for k, v in entry.items() if k in {'id', 'project', 'filename', 'status', 'bytes', 'total', 'message'}}
+                if self.reconciliation is not None and entry['status'] in {'queued', 'failed', 'interrupted'} and not self.entry_eligible(entry):
+                    public['held_reason'] = 'Superseded by the current selection, already satisfied, or held for local file review. Open Library tools.'
                 public['group_id'] = entry.get('project_id') or ident(entry.get('project_url') or entry.get('project', 'Unknown project'))
                 if entry.get('folder') and entry.get('filename'):
                     public['destination'] = str(self.output.absolute() / entry['folder'] / entry.get('file', {}).get('subfolder', '') / entry['filename'])
@@ -378,6 +437,8 @@ class Application(RuntimeState):
             public_job['project_ids'] = self.job.get('project_ids', [])[:1]
             return {'projects': None if unchanged or delta else [p | self.monitoring.public_project(p['id']) for p in self._library_payload], 'project_updates': updates,
                     'app_version': __version__, 'library_version': self.library_version, 'job': public_job,
+                    'library_tools': self.reconciliation_enabled,
+                    'library_automatic_hold': bool(self.reconciliation and self.reconciliation.inventory.setting('maintenance_hold', False)),
                     'download_job': dict(self.download_job, speed_bytes_per_second=self.transfer_rate.speed() if self.download_job['running'] else 0), 'downloads': downloads,
                     'download_groups': public_groups, 'download_page_total': page_total, 'download_group_total': len(groups),
                     'download_filtered_total': len(filtered), 'download_filter': download_filter,
@@ -393,10 +454,21 @@ class Application(RuntimeState):
     def details(self, project_id):
         with self.lock:
             p = self.get_project(project_id)
-            selected = {f['key']: f for f in self.selected(p, include_disabled=True)}
+            selected = {f.get('content_id', f['key']): f for f in self.selected(p, include_disabled=True)}
             groups = {}
             for variant in p['variants']:
-                groups.setdefault(variant['key'], {'key': variant['key'], 'filename': selected[variant['key']]['filename'], 'qualities': set(), 'selected': selected[variant['key']]['resolution'], 'section_id': variant.get('section_id')})['qualities'].add(variant['resolution'])
+                if self.reconciliation is not None:
+                    from .content_identity import content_id
+                    aliases = self.reconciliation.aliases(p['id'])
+                    identity = content_id(p['id'], variant, aliases)
+                    chosen = next((item for item in selected.values() if content_id(p['id'], item, aliases) == identity), None)
+                    if chosen is None:
+                        continue
+                    key = identity
+                else:
+                    chosen = selected[variant['key']]
+                    key = variant['key']
+                groups.setdefault(key, {'key': chosen.get('content_id', chosen['key']), 'filename': chosen['filename'], 'qualities': set(), 'selected': chosen['resolution'], 'section_id': chosen.get('section_id')})['qualities'].add(variant['resolution'])
             sections = []
             for section in p.get('sections', []):
                 section_files = [f for f in selected.values() if f.get('section_id') == section['id']]
@@ -404,7 +476,13 @@ class Application(RuntimeState):
                     'enabled': section['id'] in p.get('selected_sections', [s['id'] for s in p.get('sections', [])]),
                     'qualities': sorted({v['resolution'] for v in p['variants'] if v.get('section_id') == section['id']}, reverse=True),
                     'preferred': p.get('section_qualities', {}).get(section['id'], 0)})
-            return {'id': p['id'], 'title': p['title'], 'sections': sections, 'files': [g | {'qualities': sorted(g['qualities'], reverse=True)} for g in groups.values()], 'choices': p.get('choices', {})}
+            valid_keys = {v['key'] for v in p['variants']}
+            if self.reconciliation is not None:
+                from .content_identity import content_id
+                aliases = self.reconciliation.aliases(p['id'])
+                valid_keys = {key for key in valid_keys if len({content_id(p['id'], v, aliases) for v in p['variants'] if v['key'] == key}) == 1}
+            valid_keys.update(selected)
+            return {'id': p['id'], 'title': p['title'], 'sections': sections, 'files': [g | {'qualities': sorted(g['qualities'], reverse=True)} for g in groups.values()], 'choices': {key: value for key, value in p.get('choices', {}).items() if key in valid_keys}}
 
     def queue(self, ids, file_keys=None, monitoring=False):
         with self.lock:
@@ -417,24 +495,35 @@ class Application(RuntimeState):
             manifest = self.manifest()
             known_ids = {entry['id'] for entry in self.items} if monitoring else set()
             known_keys = {(entry.get('project_id'), entry.get('file', {}).get('key')) for entry in self.items} if monitoring else set()
+            if monitoring and self.reconciliation is not None:
+                from .content_identity import content_id
+                known_keys = {(entry.get('project_id'), content_id(entry.get('project_id', ''),
+                    dict(entry.get('file', {}), filename=entry.get('file', {}).get('filename', entry['filename'])),
+                    self.reconciliation.aliases(entry.get('project_id') or ''))) for entry in self.items}
             for project_id in dict.fromkeys(ids):
                 if project_id in self.catalog.get('excluded_ids', []):
                     continue
                 p = self.get_project(project_id)
+                if self.reconciliation is not None:
+                    from .content_identity import selection_issue
+                    if issue := selection_issue(p, self.reconciliation.aliases(p['id'])):
+                        raise ValueError(issue)
                 if not p.get('scanned') or not p['variants']:
                     raise ValueError('Scan all selected projects and detect files before queuing them.')
                 for item in self.selected(p):
-                    if file_keys is not None and item['key'] not in file_keys:
+                    if file_keys is not None and item['key'] not in file_keys and item.get('content_id') not in file_keys:
                         continue
                     reviewed = True
                     if self.is_complete(p, item, manifest):
                         continue
+                    if self.reconciliation is not None and self.reconciliation.lookup(p, item) is not None:
+                        continue  # Uncertain or changed local evidence requires review, not another download.
                     entry = {'project': p['title'] + (' / ' + item['section_title'] if item.get('section_title') else ''),
                              'project_id': project_id, 'project_url': p['url'], 'folder': p['folder'], 'file': item,
                              'filename': item['filename'], 'status': 'queued', 'bytes': 0, 'total': None, 'message': ''}
                     entry['id'] = self.entry_id(entry)
                     if monitoring:
-                        if entry['id'] in known_ids or (project_id, item['key']) in known_keys:
+                        if entry['id'] in known_ids or (project_id, item.get('content_id', item['key'])) in known_keys:
                             continue  # Never modify a manual queue record or an active transfer.
                         entry.update(monitor_auto=True, monitor_attempted=False)
                     batch.append(entry)
@@ -462,8 +551,42 @@ class Application(RuntimeState):
             self.save_queue()
             return {'added': added, 'pending': self.pending_count()}
 
+    def entry_eligible(self, entry):
+        if self.reconciliation is None:
+            return True
+        from .content_identity import content_id
+        cache_key = entry.get('id', id(entry))
+        if cache_key in self._eligibility_cache:
+            return self._eligibility_cache[cache_key]
+        try:
+            self.reconciliation.check_root()
+            project = self.get_project(entry.get('project_id'))
+            from .content_identity import selection_issue
+            if selection_issue(project, self.reconciliation.aliases(project['id'])):
+                return False
+            aliases = self.reconciliation.aliases(project['id'])
+            identity = content_id(project['id'], entry['file'], aliases)
+            if project['id'] not in self._logical_selection_cache:
+                self._logical_selection_cache[project['id']] = {content_id(project['id'], item, aliases): item for item in self.selected(project)}
+            selected = self._logical_selection_cache[project['id']].get(entry['file'].get('content_id')) or self._logical_selection_cache[project['id']].get(identity)
+            if selected is None or selected.get('resolution') != entry['file'].get('resolution'):
+                self._eligibility_cache[cache_key] = False
+                return False
+            if self.is_complete(project, selected, self.manifest()):
+                self._eligibility_cache[cache_key] = False
+                return False
+            result = self.reconciliation.lookup(project, selected) is None
+            self._eligibility_cache[cache_key] = result
+            return result
+        except (ValueError, OSError, KeyError, TypeError):
+            return False
+
     def start_downloads(self, entry_ids=None, source='all'):
         with self.lock:
+            if self.reconciliation is not None:
+                self.reconciliation.check_root(force=True)
+            self._eligibility_cache.clear()
+            self._logical_selection_cache.clear()
             if self.shutdown.is_set():
                 raise ValueError('The service is shutting down.')
             if self.download_job['running'] or (self.job['running'] and self.job['kind'] not in {'scan', 'monitor'}):
@@ -474,6 +597,7 @@ class Application(RuntimeState):
                 raise ValueError('Save or import a Hi10 session first.')
             targets = [entry for entry in self.items if entry['status'] in {'queued', 'interrupted', 'failed'}
                        and entry.get('project_id') not in self.catalog.get('excluded_ids', [])
+                       and self.entry_eligible(entry)
                        and (entry_ids is None or entry.get('id') in entry_ids)]
             if not targets:
                 raise ValueError('No eligible pending files selected.')
@@ -492,6 +616,8 @@ class Application(RuntimeState):
         from queue import Queue, Empty
         from .transfers import BandwidthBudget
         targets = list(targets if targets is not None else self.items)
+        if self.reconciliation is not None:
+            targets = [entry for entry in targets if entry['status'] != 'complete' and self.entry_eligible(entry)]
         with self.lock:
             settings = dict(self.download_job.get('transfer_settings', self.transfer_settings))
             self.download_job.update(total=len(targets), done=0)
@@ -551,6 +677,12 @@ class Application(RuntimeState):
         try:
             with (nullcontext(client) if client is not None else make_client(self.state_path)) as client:
                 for index, entry in enumerate(targets):
+                    if self.reconciliation is not None:
+                        self.reconciliation.check_root(force=True)
+                        with self.lock:
+                            if not self.entry_eligible(entry):
+                                self.download_job['done'] += 1
+                                continue
                     if self.download_cancel.is_set():
                         raise Cancelled()
                     item = entry.get('file', {})
@@ -588,11 +720,21 @@ class Application(RuntimeState):
                                     with self.lock:
                                         variants = self.get_project(project_id).get('variants', [])
                                     mirror_index = mirror_sources(variants)
+                                    if self.reconciliation is not None:
+                                        from .content_identity import content_id
+                                        mirror_index = {}
+                                        for variant in variants:
+                                            identity = content_id(project_id, variant, self.reconciliation.aliases(project_id))
+                                            mirror_index.setdefault((identity, variant.get('resolution'), variant['filename']), []).append(variant['url'])
                                 except (ValueError, OSError, KeyError):
                                     mirror_index = {}  # The queue can still use its original link.
                                 mirror_project = project_id
                                 mirror_cache.update(project=mirror_project, index=mirror_index)
                             sources = mirror_index.get((item['key'], item.get('resolution'), item.get('section_id')), [])
+                            if self.reconciliation is not None:
+                                from .content_identity import content_id
+                                identity = item.get('content_id') or content_id(project_id, item, self.reconciliation.aliases(project_id))
+                                sources = mirror_index.get((identity, item.get('resolution'), item.get('release_filename', item['filename'])), [])
                             if sources:
                                 item = dict(item, mirrors=list(dict.fromkeys([item['url'], *sources])))
                                 with self.lock:
@@ -684,7 +826,13 @@ class Application(RuntimeState):
             return self.browser
 
     def action(self, path, data):
+        if path.startswith('/api/library/'):
+            if self.reconciliation is None:
+                raise ValueError('Enable HI10_RECONCILIATION=1 to use library tools.')
+            return self.reconciliation.action(path, data)
         with self.lock:
+            if self.job['running'] and self.job['kind'] in {'reconcile', 'rebuild'}:
+                raise ValueError('Library maintenance is running. Wait or cancel it before changing application state.')
             try:
                 with transaction(self.config, self.output):
                     return self._action(path, data)
@@ -708,11 +856,11 @@ class Application(RuntimeState):
                 if target not in {'scan', 'download'}:
                     raise ValueError('Choose which operation to stop.')
                 job = self.download_job if target == 'download' else self.job
-                if target == 'scan' and job['kind'] not in {'scan', 'monitor'}:
+                if target == 'scan' and job['kind'] not in {'scan', 'monitor', 'storage'}:
                     raise ValueError('No scan is running.')
                 if job['running']:
                     (self.download_cancel if target == 'download' else self.cancel).set()
-                    job['message'] = 'Stop requested. Waiting for the current network operation…'
+                    job['message'] = 'Stop requested. Waiting for the current filesystem operation…' if job['kind'] == 'storage' else 'Stop requested. Waiting for the current network operation…'
                 if target == 'download':
                     self.cancel_schedule()
                 if job.get('source') == 'monitor' or target == 'scan' and job['kind'] == 'monitor':
@@ -866,6 +1014,16 @@ class Application(RuntimeState):
                     self.verify(force=True)
                     self.login_browser().call('close')
                 self.start_job('session', capture)
+            elif path == '/api/dashboard/storage':
+                def measure_storage():
+                    def cancel():
+                        if self.cancel.is_set() or self.shutdown.is_set():
+                            raise Cancelled()
+                    def progress(count):
+                        with self.lock:
+                            self.job.update(done=count, message=f'Measuring storage · {count} MKV files')
+                    self.dashboard.measure(cancel, progress)
+                self.start_job('storage', measure_storage)
             elif path == '/api/refresh':
                 self.start_job('refresh', self.refresh)
             elif path == '/api/scan':
@@ -900,6 +1058,9 @@ class Application(RuntimeState):
                     available = {}
                     for variant in project['variants']:
                         available.setdefault(variant['key'], {0}).add(variant['resolution'])
+                        if self.reconciliation is not None:
+                            from .content_identity import content_id
+                            available.setdefault(content_id(project['id'], variant, self.reconciliation.aliases(project['id'])), {0}).add(variant['resolution'])
                     if not isinstance(choices, dict) or any(key not in available or int(value) not in available[key] for key, value in choices.items()):
                         raise ValueError('Choose a detected file quality')
                     project['choices'] = {key: int(value) for key, value in choices.items()}

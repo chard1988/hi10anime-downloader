@@ -226,12 +226,36 @@ def _download(args) -> None:
     args.output.mkdir(parents=True, exist_ok=True)
     manifest_path = child_path(args.output, "hi10-manifest.json")
     manifest = load_json(manifest_path) if manifest_path.exists() else {}
+    inventory = None
+    format_path = args.state.parent / 'state-format.json'
+    if format_path.exists() and load_json(format_path).get('version') == 4:
+        from .inventory import Inventory
+        if not (args.state.parent / 'library-index.sqlite3').exists():
+            raise ValueError('Library completion index is missing. Restore appdata before downloading.')
+        inventory = Inventory(args.state.parent, args.output)
     failures = []
     with make_client(args.state) as client:
         for project in plan["projects"]:
             sources = mirror_sources(project.get('variants', []))
-            for item in project["files"]:
-                if 'mirrors' not in item and item.get('key'):
+            files = project['files']
+            if inventory is not None:
+                from .content_identity import select_content
+                project = dict(project, id=project.get('id') or hashlib.sha256(project['url'].encode()).hexdigest()[:16])
+                candidates = project.get('variants', files)
+                if 'selected_sections' in project:
+                    candidates = [v for v in candidates if v.get('section_id') in project['selected_sections']]
+                files = select_content(candidates, project['id'], project.get('preferred', 0), project.get('choices'), project.get('section_qualities'), inventory.setting('aliases:' + project['id'], {}))
+            for item in files:
+                if inventory is not None:
+                    from .completion import lookup, SATISFIED
+                    evidence = lookup(inventory, project, item)
+                    if evidence:
+                        if evidence['outcome'] in SATISFIED:
+                            print('Already satisfied by recorded local content: ' + item['filename'])
+                        else:
+                            failures.append(item['filename'] + ': local file needs library review; download held')
+                        continue
+                if inventory is None and 'mirrors' not in item and item.get('key'):
                     alternatives = sources.get((item['key'], item.get('resolution'), item.get('section_id')), [])
                     if item['url'] in alternatives:
                         item = dict(item, mirrors=alternatives)

@@ -1,6 +1,7 @@
 import { render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { describe, expect, it, vi } from 'vitest'
+import { DashboardPage } from '@/components/dashboard-page'
 import { ProjectsPage } from '@/components/projects-page'
 import { TooltipProvider } from '@/components/ui/tooltip'
 import type { Application } from '@/hooks/use-application'
@@ -82,7 +83,7 @@ describe('project summary metrics', () => {
       ).textContent
     const { rerender } = render(
       <TooltipProvider>
-        <ProjectsPage app={app} onDownloads={() => {}} />
+        <DashboardPage app={app} />
       </TooltipProvider>,
     )
     expect(metric('Projects in library')).toBe('6')
@@ -91,7 +92,7 @@ describe('project summary metrics', () => {
     expect(metric('Ready to download')).toBe('7')
     rerender(
       <TooltipProvider>
-        <ProjectsPage
+        <DashboardPage
           app={{
             ...app,
             state: {
@@ -101,12 +102,56 @@ describe('project summary metrics', () => {
               ),
             },
           }}
-          onDownloads={() => {}}
         />
       </TooltipProvider>,
     )
     expect(metric('Downloaded projects')).toBe('3')
     expect(metric('Ready for download projects')).toBe('0')
     expect(metric('Ready to download')).toBe('0')
+  })
+})
+
+describe('project completion status', () => {
+  it('shows and filters partially downloaded projects without treating zero or complete projects as partial', async () => {
+    const user = userEvent.setup()
+    const app = {
+      state: {
+        ...state,
+        projects: [
+          {
+            ...project,
+            id: 'partial',
+            title: 'Partial series',
+            count: 14,
+            complete: 13,
+            remaining: 1,
+          },
+          { ...project, id: 'empty', title: 'Not started', count: 14, complete: 0, remaining: 14 },
+          {
+            ...project,
+            id: 'done',
+            title: 'Finished series',
+            count: 14,
+            complete: 14,
+            remaining: 0,
+          },
+        ],
+      },
+      busy: false,
+      pending: null,
+      action: vi.fn(),
+    } as unknown as Application
+    render(
+      <TooltipProvider>
+        <ProjectsPage app={app} onDownloads={() => {}} />
+      </TooltipProvider>,
+    )
+    expect(screen.getByText('Partially downloaded', { exact: true })).toBeVisible()
+    expect(screen.queryByText('Projects in library', { exact: true })).not.toBeInTheDocument()
+    await user.click(screen.getByRole('combobox', { name: 'Filter projects' }))
+    await user.click(screen.getByRole('option', { name: 'Partially downloaded' }))
+    expect(screen.getByRole('link', { name: 'Partial series' })).toBeVisible()
+    expect(screen.queryByRole('link', { name: 'Not started' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('link', { name: 'Finished series' })).not.toBeInTheDocument()
   })
 })

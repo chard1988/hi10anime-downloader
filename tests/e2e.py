@@ -47,16 +47,24 @@ def main():
                     page.goto(address)
                     page.get_by_label('Web interface password',exact=True).fill('test-password')
                     page.get_by_role('button',name='Unlock library',exact=True).click()
+                    page.get_by_role('heading',name='Dashboard',exact=True).wait_for()
+                    expect(page.get_by_text('Projects in library',exact=True)).to_be_visible()
+                    page.get_by_role('button',name='Project library',exact=False).first.click()
                     page.get_by_role('heading',name='Project library',exact=True).wait_for()
-                    combo('Theme','Dark')
+                    page.get_by_role('button',name='Choose theme',exact=True).click()
+                    page.get_by_role('menuitemradio',name='Dark',exact=True).click()
                     assert page.locator('html').evaluate("e=>e.classList.contains('dark')")
                     page.screenshot(path=str(screenshots/'react-projects-dark.png'),full_page=True)
-                    page.reload();page.get_by_role('heading',name='Project library',exact=True).wait_for()
+                    page.reload();page.get_by_role('heading',name='Dashboard',exact=True).wait_for()
+                    page.get_by_role('button',name='Project library',exact=False).first.click()
+                    page.get_by_role('heading',name='Project library',exact=True).wait_for()
                     assert page.locator('html').evaluate("e=>e.classList.contains('dark')")
-                    combo('Theme','Light')
+                    page.get_by_role('button',name='Choose theme',exact=True).click()
+                    page.get_by_role('menuitemradio',name='Light',exact=True).click()
                     assert not page.locator('html').evaluate("e=>e.classList.contains('dark')")
                     page.screenshot(path=str(screenshots/'react-projects-light.png'),full_page=True)
-                    combo('Theme','System')
+                    page.get_by_role('button',name='Choose theme',exact=True).click()
+                    page.get_by_role('menuitemradio',name='System',exact=True).click()
                     page.emulate_media(color_scheme='dark')
                     page.locator('html.dark').wait_for(state='attached')
                     page.emulate_media(color_scheme='light')
@@ -93,6 +101,15 @@ def main():
                     page.get_by_role('button',name='E2E project',exact=True).click()
                     page.get_by_role('button',name='episode-000.mkv',exact=True).wait_for()
                     assert page.get_by_role('button',name='View download link',exact=True).count()==25
+                    content = page.locator('main.overflow-y-auto')
+                    header_before = page.locator('header').bounding_box()
+                    footer_before = page.locator('footer').bounding_box()
+                    content.evaluate('element => element.scrollTop = element.scrollHeight')
+                    assert content.evaluate('element => element.scrollTop > 0'), 'Main content must scroll independently'
+                    assert page.evaluate('window.scrollY === 0'), 'Document must not scroll with main content'
+                    assert page.locator('header').bounding_box() == header_before, 'Header must remain fixed'
+                    assert page.locator('footer').bounding_box() == footer_before, 'Footer must remain fixed'
+                    content.evaluate('element => element.scrollTop = 0')
                     for count in (50,25):
                         size=page.get_by_role('combobox',name='Rows per page',exact=True).first
                         size.click();size.fill(f'{count} rows')
@@ -147,7 +164,9 @@ def main():
                     assert app.items==[], 'All queue entries for the selected project must be removed'
                     assert len(app.catalog['projects'])==1, 'Library projects must be retained'
                     assert not app.catalog.get('excluded_ids'), 'Removal must not exclude projects'
-                    page.reload();page.get_by_role('heading',name='Project library',exact=True).wait_for()
+                    page.reload();page.get_by_role('heading',name='Dashboard',exact=True).wait_for()
+                    page.get_by_role('button',name='Project library',exact=False).first.click()
+                    page.get_by_role('heading',name='Project library',exact=True).wait_for()
                     assert not page.get_by_label('Web interface password',exact=True).count()
                     page.get_by_role('button',name='Lock interface',exact=True).click()
                     page.get_by_label('Web interface password',exact=True).wait_for()

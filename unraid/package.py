@@ -27,6 +27,7 @@ def main():
         'docs/RELEASE_GUIDE.md': root / 'docs/RELEASE_GUIDE.md',
         'docs/HARDENING_PROGRESS.md': root / 'docs/HARDENING_PROGRESS.md',
         'docs/VALIDATION_REPORT.md': root / 'docs/VALIDATION_REPORT.md',
+        'docs/RECONCILIATION_TESTING.md': root / 'docs/RECONCILIATION_TESTING.md',
         '.env.example': root / '.env.example',
         'install.sh': root / 'unraid/install.sh',
         'INSTALL.txt': root / 'unraid/INSTALL.txt',

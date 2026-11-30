@@ -1,5 +1,13 @@
 import { useEffect, useState } from 'react'
-import { SearchCombobox } from '@/components/search-combobox'
+import { Monitor, Moon, Sun } from 'lucide-react'
+import { Button } from '@/components/ui/button'
+import {
+  DropdownMenu,
+  DropdownMenuTrigger,
+  DropdownMenuContent,
+  DropdownMenuRadioGroup,
+  DropdownMenuRadioItem,
+} from '@/components/ui/dropdown-menu'
 export type Theme = 'light' | 'dark' | 'system'
 export function ThemeSwitcher() {
   const [theme, setTheme] = useState<Theme>(() => {
@@ -27,16 +35,27 @@ export function ThemeSwitcher() {
     return () => media.removeEventListener('change', apply)
   }, [theme])
   return (
-    <SearchCombobox
-      label="Theme"
-      value={theme}
-      onChange={(value) => setTheme(value as Theme)}
-      options={[
-        { value: 'light', label: 'Light' },
-        { value: 'dark', label: 'Dark' },
-        { value: 'system', label: 'System' },
-      ]}
-      className="w-28"
-    />
+    <DropdownMenu>
+      <DropdownMenuTrigger
+        render={
+          <Button variant="outline" size="icon" aria-label="Choose theme" title="Choose theme" />
+        }
+      >
+        {theme === 'dark' ? <Moon /> : theme === 'light' ? <Sun /> : <Monitor />}
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="end" className="w-40">
+        <DropdownMenuRadioGroup value={theme} onValueChange={(value) => setTheme(value as Theme)}>
+          <DropdownMenuRadioItem value="light" closeOnClick>
+            <Sun /> Light
+          </DropdownMenuRadioItem>
+          <DropdownMenuRadioItem value="dark" closeOnClick>
+            <Moon /> Dark
+          </DropdownMenuRadioItem>
+          <DropdownMenuRadioItem value="system" closeOnClick>
+            <Monitor /> System
+          </DropdownMenuRadioItem>
+        </DropdownMenuRadioGroup>
+      </DropdownMenuContent>
+    </DropdownMenu>
   )
 }

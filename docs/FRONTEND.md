@@ -38,7 +38,7 @@ Registry source: https://tweakcn.com/r/themes/cmo1jei81000004l734a5ekys
 Preview: https://tweakcn.com/themes/cmo1jei81000004l734a5ekys
 The retrieved payload is frontend/theme-registry.json. Light/dark tokens are in
 frontend/src/index.css. Inter is self-hosted (its package uses the family name
-Inter Variable). The theme selector offers Light, Dark and System; selection is
+Inter Variable). The theme icon button opens a dropdown menu offering Light, Dark and System; selection is
 stored in hi10-theme in localStorage, with System as the default. System changes
 are observed live. An external theme bootstrap runs before the React module to
 avoid a wrong-theme flash without weakening the script CSP.
@@ -119,3 +119,21 @@ monitoring choices and exclusions are retained. Removal waits until library and
 download jobs stop. Queue projects no longer in the library can also be removed.
 The action does not need a connected Hi10 session. Stale selections are rejected
 without partial changes. Emptying the pending queue cancels any saved start time.
+
+
+## Library charts and catalog reset
+
+Project metrics use the official shadcn Chart component with Recharts area charts. Current counts remain visible above each chart. Historical data comes from private `dashboard-history.json`, sampled at most once per minute into hourly UTC buckets, retained for 90 days with a 2160 point limit. No observations are fabricated before first use. The chart range selector offers 7, 30 and 90 days.
+
+The Download storage card reports filesystem capacity for the configured download mount. Refresh storage starts a cancellable metadata walk that counts allocated bytes for MKVs, skips symlinks and temporary suffixes, and deduplicates hard links. The pie shows measured Anime files, other used space, free space and reserved space when present. Movies and series remain one mixed category because Shoko owns their classification. Inconsistent measurements fall back to unclassified used space. Measurement time and unRAID capacity limitations are visible. Ordinary page polls never walk the library.
+
+Remove all projects appears in the project header when Library tools is enabled. Its Sheet requires `REMOVE PROJECTS`, refuses active work, creates a private metadata backup, and replaces project detail files with unscanned settings stubs before clearing the list through the durable JSON transaction. Videos, manifests, receipts, completion associations, session, saved settings, exclusions, monitoring and download history remain in place. The next Refresh projects fetches the fresh Hi10 listing while retaining stable folders and settings. Scan pages and review existing downloads in Library tools before resuming automatic work.
+
+These controls are tested with disposable fixtures. Installing a build does not itself clear a catalog or walk the media library.
+
+
+## Dashboard navigation and partial completion
+
+Dashboard is the landing page and owns all metrics, history area charts and the storage donut. Projects keeps the library table, scan and monitoring controls, catalog removal and quality preferences. The Dashboard is a separate lazy loaded route so the Projects page does not load or poll charts on its own.
+
+A project with at least one completed selected file and at least one remaining selected file shows Partially downloaded. A dedicated filter selects those projects. Excluded, restoring and actively scanning states retain their precedence. Zero completed files remain Ready or Needs attention, and fully completed projects remain Downloaded.

@@ -1,4 +1,4 @@
-import { Download, Library, LockKeyhole, Radio, ShieldCheck } from 'lucide-react'
+import { Download, LayoutDashboard, Library, LockKeyhole, Radio, ShieldCheck } from 'lucide-react'
 import {
   Sidebar,
   SidebarContent,
@@ -15,7 +15,7 @@ import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Separator } from '@/components/ui/separator'
 import type { Application } from '@/hooks/use-application'
-export type View = 'projects' | 'downloads' | 'session'
+export type View = 'dashboard' | 'projects' | 'downloads' | 'session'
 export function AppSidebar({
   view,
   onView,
@@ -28,6 +28,7 @@ export function AppSidebar({
   const state = app.state!,
     { setOpenMobile } = useSidebar()
   const navigation = [
+    { id: 'dashboard' as const, label: 'Dashboard', icon: LayoutDashboard },
     {
       id: 'projects' as const,
       label: 'Project library',
@@ -42,7 +43,7 @@ export function AppSidebar({
       <SidebarHeader>
         <SidebarMenu>
           <SidebarMenuItem>
-            <SidebarMenuButton size="lg" onClick={() => onView('projects')}>
+            <SidebarMenuButton size="lg" onClick={() => onView('dashboard')}>
               <div className="flex size-9 items-center justify-center rounded-lg bg-primary text-primary-foreground">
                 <Download className="size-5" />
               </div>

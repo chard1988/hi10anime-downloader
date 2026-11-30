@@ -16,7 +16,7 @@ CHECK_BATCH = 5
 
 
 def identity(item):
-    return hashlib.sha256(item['key'].encode()).hexdigest()
+    return hashlib.sha256(item.get('content_id', item['key']).encode()).hexdigest()
 
 
 class ProjectMonitoring:
@@ -116,6 +116,8 @@ class ProjectMonitoring:
 
     def tick(self, now=None):
         app = self.app
+        if app.reconciliation is not None and app.reconciliation.inventory.setting('maintenance_hold', False):
+            return False
         now = time.time() if now is None else now
         with app.lock:
             if app.shutdown.is_set() or self.state['paused'] or not self.state['projects']:
@@ -172,7 +174,7 @@ class ProjectMonitoring:
                     manifest = dict(app.manifest())
                     seen = set(record['seen'])
                 additions = [item for item in files if identity(item) not in seen]
-                missing = {item['key'] for item in additions if not app.is_complete(project, item, manifest)}
+                missing = {item.get('content_id', item['key']) for item in additions if not app.is_complete(project, item, manifest)}
                 with app.lock:
                     # Configuration can change while checks run. A re-enabled record
                     # is a new opt-in and must not inherit a stale check's results.

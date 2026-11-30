@@ -23,7 +23,13 @@ export function FormSheet({
 }) {
   return (
     <Sheet open={open} onOpenChange={onOpenChange}>
-      <SheetContent className={wide ? 'w-full sm:max-w-3xl' : 'w-full sm:max-w-lg'}>
+      <SheetContent
+        className={
+          wide
+            ? 'data-[side=right]:w-full data-[side=right]:sm:max-w-3xl'
+            : 'data-[side=right]:w-full data-[side=right]:sm:max-w-lg'
+        }
+      >
         <SheetHeader className="pr-14">
           <SheetTitle>{title}</SheetTitle>
           <SheetDescription>{description}</SheetDescription>

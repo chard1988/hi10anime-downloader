@@ -4,12 +4,9 @@ import {
   ArrowUpDown,
   Check,
   Download,
-  FolderCheck,
-  FolderDown,
   Eye,
   EyeOff,
   FileSearch,
-  Folder,
   Loader2,
   MoreHorizontal,
   RefreshCw,
@@ -23,6 +20,8 @@ import { DataTable } from '@/components/data-table'
 import { SearchCombobox } from '@/components/search-combobox'
 import { ProjectDetails } from '@/components/project-details'
 import { MonitoringSheet } from '@/components/monitoring-sheet'
+import { LibraryTools } from '@/components/library-tools'
+import { CatalogReset } from '@/components/catalog-reset'
 import { IconButton } from '@/components/icon-button'
 import { Button } from '@/components/ui/button'
 import { ButtonGroup } from '@/components/ui/button-group'
@@ -47,10 +46,17 @@ export function ProjectsPage({ app, onDownloads }: { app: Application; onDownloa
           (filter === 'all' ||
             (filter === 'excluded' && p.excluded) ||
             (filter === 'monitored' && p.monitored && !p.excluded) ||
-            (filter === 'ready' && !p.excluded && (p.remaining || 0) > 0) ||
+            (filter === 'ready' && !p.excluded && (p.eligible_missing ?? p.remaining ?? 0) > 0) ||
+            (filter === 'partial' && (p.complete || 0) > 0 && (p.remaining || 0) > 0) ||
             (filter === 'unscanned' && !p.scanned) ||
-            (filter === 'complete' && !!p.count && p.remaining === 0) ||
-            (filter === 'issues' && !!(p.error || p.monitor_error) && !p.excluded)),
+            (filter === 'complete' &&
+              !!p.count &&
+              p.remaining === 0 &&
+              !p.needs_verification &&
+              !p.error) ||
+            (filter === 'issues' &&
+              !!(p.error || p.monitor_error || p.needs_verification) &&
+              !p.excluded)),
       ),
     [state.projects, query, filter],
   )
@@ -150,7 +156,7 @@ export function ProjectsPage({ app, onDownloads }: { app: Application; onDownloa
           return (
             <Badge
               variant={p.error || p.monitor_error ? 'destructive' : 'outline'}
-              title={p.error || p.monitor_error || undefined}
+              title={p.identity_error || p.error || p.monitor_error || undefined}
             >
               {scanning ? (
                 <>
@@ -161,7 +167,9 @@ export function ProjectsPage({ app, onDownloads }: { app: Application; onDownloa
                 'Excluded'
               ) : p.restoring ? (
                 'Restoring'
-              ) : p.error || p.monitor_error ? (
+              ) : (p.complete || 0) > 0 && (p.remaining || 0) > 0 ? (
+                'Partially downloaded'
+              ) : p.error || p.monitor_error || p.needs_verification ? (
                 'Needs attention'
               ) : !p.scanned ? (
                 'Not scanned'
@@ -251,6 +259,8 @@ export function ProjectsPage({ app, onDownloads }: { app: Application; onDownloa
           </p>
         </div>
         <ButtonGroup className="max-w-full flex-wrap">
+          {state.library_tools && <LibraryTools app={app} projectIds={included} />}
+          {state.library_tools && <CatalogReset app={app} />}
           <Button variant="outline" onClick={() => setMonitorOpen(true)}>
             <Settings2 />
             Monitoring{state.monitoring.count ? ` · ${state.monitoring.count}` : ''}
@@ -265,46 +275,7 @@ export function ProjectsPage({ app, onDownloads }: { app: Application; onDownloa
           </Button>
         </ButtonGroup>
       </div>
-      <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-5">
-        {[
-          {
-            label: 'Projects in library',
-            value: state.projects.length,
-            description: 'Your Hi10 collection',
-            icon: Folder,
-          },
-          {
-            label: 'Downloaded projects',
-            value: state.projects.filter((p) => !!p.count && p.remaining === 0).length,
-            description: 'All selected files downloaded',
-            icon: FolderCheck,
-          },
-          {
-            label: 'Ready for download projects',
-            value: state.projects.filter((p) => !p.excluded && (p.remaining || 0) > 0).length,
-            description: 'Projects with files remaining, excluding excluded projects',
-            icon: FolderDown,
-          },
-          {
-            label: 'Ready to download',
-            value: state.projects
-              .filter((p) => !p.excluded)
-              .reduce((s, p) => s + (p.remaining || 0), 0),
-            description: 'Files available across scanned projects',
-            icon: Download,
-          },
-        ].map((card) => (
-          <Card key={card.label}>
-            <CardHeader>
-              <CardDescription className="flex justify-between">
-                {card.label}
-                <card.icon className="size-4" />
-              </CardDescription>
-              <CardTitle className="text-3xl tabular-nums">{card.value.toLocaleString()}</CardTitle>
-            </CardHeader>
-            <CardContent className="text-xs text-muted-foreground">{card.description}</CardContent>
-          </Card>
-        ))}
+      <div className="max-w-xl">
         <Card>
           <CardHeader>
             <CardDescription>Default quality preference</CardDescription>
@@ -342,6 +313,7 @@ export function ProjectsPage({ app, onDownloads }: { app: Application; onDownloa
               ['ready', 'Ready to download'],
               ['unscanned', 'Not scanned'],
               ['complete', 'Downloaded'],
+              ['partial', 'Partially downloaded'],
               ['issues', 'Needs attention'],
               ['monitored', 'Monitored'],
               ['excluded', 'Excluded'],

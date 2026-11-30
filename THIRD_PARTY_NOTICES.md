@@ -26,7 +26,7 @@ upstream license files are available in their release archives/repositories.
 
 The frontend uses React/React DOM (MIT), Vite (MIT), Tailwind CSS (MIT),
 shadcn/ui source components and dashboard-01/login-01 blocks (MIT), Base UI (MIT),
-TanStack Table (MIT), Lucide icons (ISC), and the Inter font (SIL OFL 1.1).
+TanStack Table (MIT), Recharts (MIT), Lucide icons (ISC), and the Inter font (SIL OFL 1.1).
 Exact versions and transitive dependencies/integrities are recorded in
 frontend/pnpm-lock.yaml. Upstream license files are available in their packages.
 The Velocity theme was applied from the owner-provided tweakcn registry URL;
