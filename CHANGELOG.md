@@ -2,6 +2,20 @@
 
 ## Unreleased
 
+## 0.4.0b1 — 2026-11-30 testing prerelease
+
+- Add a dedicated Dashboard with recorded library history, shadcn area charts and
+  a manually refreshed storage donut. Projects contains project controls only.
+- Add Partially downloaded status and filter for projects with both completed and
+  remaining selected files. Use an icon menu for Light, Dark and System themes.
+- Add backed-up catalog removal and fresh refresh, preserving videos, stable
+  folders, saved settings and historical completion evidence.
+- Add reviewed existing-file reconciliation, selected trusted checksum verification,
+  explicit owner acceptance, staged catalog rebuild and safe metadata recovery.
+  Unknown or partial files stay held; obsolete lower-quality queue entries are skipped.
+- Keep the main content scrollable with stationary application header and footer.
+
+
 - Report incoming bytes without 1 MiB buffering so ongoing transfers can show
   speed promptly; scale throttled chunks for responsive reporting at low limits.
 

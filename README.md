@@ -1,9 +1,9 @@
 # Hi10 Download Manager
 
 A self-hosted project scanner and MKV download queue, with a web interface and CLI.
-**0.3.0-beta.3 is a testing prerelease**, with disclosed security and embedded-browser
+**0.4.0-beta.1 is a testing prerelease**, with disclosed security and embedded-browser
 compatibility limits. It is not a stable release or Community Applications listing.
-See the [beta release](https://github.com/chard1988/hi10anime-downloader/releases/tag/v0.3.0-beta.3)
+See the [beta release](https://github.com/chard1988/hi10anime-downloader/releases/tag/v0.4.0-beta.1)
 for the image, installation files and exact-image validation reports.
 
 ## Features
@@ -63,7 +63,7 @@ session. You do not need another login or a Docker rebuild.
 Published beta image:
 
 ```sh
-docker pull ghcr.io/chard1988/hi10anime-downloader:0.3.0-beta.3
+docker pull ghcr.io/chard1988/hi10anime-downloader:0.4.0-beta.1
 ```
 
 See [unRAID install/upgrade instructions](docs/UNRAID_INSTALL.md). Existing users

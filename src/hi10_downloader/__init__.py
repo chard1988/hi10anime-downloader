@@ -1,2 +1,2 @@
 """Hi10 Download Manager."""
-__version__ = "0.3.0b3"
+__version__ = "0.4.0b1"
