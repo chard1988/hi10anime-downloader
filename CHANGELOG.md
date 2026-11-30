@@ -1,5 +1,42 @@
 # Changelog
 
+## Unreleased
+
+## 0.4.0b1 — 2026-11-30 testing prerelease
+
+- Add a dedicated Dashboard with recorded library history, shadcn area charts and
+  a manually refreshed storage donut. Projects contains project controls only.
+- Add Partially downloaded status and filter for projects with both completed and
+  remaining selected files. Use an icon menu for Light, Dark and System themes.
+- Add backed-up catalog removal and fresh refresh, preserving videos, stable
+  folders, saved settings and historical completion evidence.
+- Add reviewed existing-file reconciliation, selected trusted checksum verification,
+  explicit owner acceptance, staged catalog rebuild and safe metadata recovery.
+  Unknown or partial files stay held; obsolete lower-quality queue entries are skipped.
+- Keep the main content scrollable with stationary application header and footer.
+
+
+- Report incoming bytes without 1 MiB buffering so ongoing transfers can show
+  speed promptly; scale throttled chunks for responsive reporting at low limits.
+
+- Show live overall download speed in the Downloads bulk action toolbar, combining
+  all active transfers with a bounded five-second rolling rate.
+
+- Remove selected project groups from the Downloads queue across all item pages,
+  preserving downloaded files and library records. Replaces the queue re-scan action.
+
+- Saved total download speed limit in kbps and 1–8 parallel file transfers in the
+  download settings Sheet, with shared throttling, batch limits and cancellation.
+
+- Migrate the web interface to React and TypeScript with official shadcn Base UI
+  dashboard/login blocks, Lucide icons, Velocity theme, and Light/Dark/System modes.
+- Searchable comboboxes, Sheets for forms, Toast feedback, and paginated project
+  and queue data tables with bounded server-side queue search/page sizes.
+- Preserve scanning, monitoring, quality/section selections, grouped queue actions,
+  URL repair, scheduling, session import and embedded-browser interaction.
+- Multi-stage frontend build with a pinned Node builder, frozen pnpm lockfile, and
+  self-hosted assets served by Python without a separate Node frontend server.
+
 ## 0.3.0b3 — 2026-11-26 testing prerelease
 
 - Include explicit download tables outside the first WordPress content block,

@@ -5,6 +5,8 @@ from urllib.parse import urlsplit
 
 
 def validate():
+    if os.environ.get('HI10_RECONCILIATION', '0') not in {'0', '1'}:
+        raise ValueError('HI10_RECONCILIATION must be 0 or 1.')
     for name, default, minimum in [('HI10_MAX_QUEUE_ITEMS', 50000, 1), ('HI10_MAX_FILE_BYTES', 100*1024**3, 1), ('HI10_MIN_FREE_BYTES', 256*1024**2, 0), ('HI10_DOWNLOAD_DEADLINE', 21600, 1)]:
         try:
             if int(os.environ.get(name, str(default))) < minimum:

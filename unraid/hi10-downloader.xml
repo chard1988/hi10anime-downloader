@@ -1,7 +1,7 @@
 <?xml version="1.0"?>
 <Container version="2">
   <Name>hi10-downloader</Name>
-  <Repository>ghcr.io/chard1988/hi10anime-downloader:0.3.0-beta.3</Repository>
+  <Repository>ghcr.io/chard1988/hi10anime-downloader:0.4.0-beta.1</Repository>
   <Registry>https://github.com/chard1988/hi10anime-downloader/pkgs/container/hi10anime-downloader</Registry>
   <Network>bridge</Network>
   <Privileged>false</Privileged>
@@ -21,4 +21,5 @@
   <Config Name="WordPress Password" Target="HI10_PASSWORD" Default="" Mode="" Description="Optional Hi10 password. Used only for browser login. Complete CAPTCHA and save the session in the web UI. This value is stored in the unRAID template and container environment." Type="Variable" Display="always" Required="false" Mask="true"/>
   <Config Name="Download Location" Target="/downloads" Default="/mnt/user/downloads/hi10anime" Mode="rw" Description="Host folder for project folders and downloaded MKV files. Must be writable by UID 99 and GID 100." Type="Path" Display="always" Required="true" Mask="false">/mnt/user/downloads/hi10anime</Config>
   <Config Name="Appdata" Target="/config" Default="/mnt/user/appdata/hi10-downloader" Mode="rw" Description="Private persistent state, backups and session cookies. Keep writable by UID 99 and GID 100." Type="Path" Display="always" Required="true" Mask="false">/mnt/user/appdata/hi10-downloader</Config>
+  <Config Name="Library Reconciliation (Testing)" Target="HI10_RECONCILIATION" Default="0" Mode="" Description="Set to 1 to enable existing-file discovery, evidence review and staged catalog rebuild. Back up appdata first. Once applied, format 4 state requires a compatible image." Type="Variable" Display="advanced" Required="false" Mask="false">0</Config>
 </Container>

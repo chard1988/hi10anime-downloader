@@ -1,9 +1,9 @@
 # Hi10 Download Manager
 
 A self-hosted project scanner and MKV download queue, with a web interface and CLI.
-**0.3.0-beta.3 is a testing prerelease**, with disclosed security and embedded-browser
+**0.4.0-beta.1 is a testing prerelease**, with disclosed security and embedded-browser
 compatibility limits. It is not a stable release or Community Applications listing.
-See the [beta release](https://github.com/chard1988/hi10anime-downloader/releases/tag/v0.3.0-beta.3)
+See the [beta release](https://github.com/chard1988/hi10anime-downloader/releases/tag/v0.4.0-beta.1)
 for the image, installation files and exact-image validation reports.
 
 ## Features
@@ -35,10 +35,13 @@ Use it only for content you are authorized to access/download.
 
 ## Install locally
 
-Linux and Python 3.12 are the tested release target. Other Python/platform versions
+Linux and Python 3.12 are the tested release target. Build the UI with Node 24
+and pnpm 11.25.0 before starting the source checkout. Other Python/platform versions
 are development conveniences until separately validated.
 
 ```sh
+pnpm --dir frontend install --frozen-lockfile
+pnpm --dir frontend build
 python3 -m venv .venv
 .venv/bin/pip install --require-hashes -r requirements.lock
 .venv/bin/pip install --no-deps --no-build-isolation -e .
@@ -60,7 +63,7 @@ session. You do not need another login or a Docker rebuild.
 Published beta image:
 
 ```sh
-docker pull ghcr.io/chard1988/hi10anime-downloader:0.3.0-beta.3
+docker pull ghcr.io/chard1988/hi10anime-downloader:0.4.0-beta.1
 ```
 
 See [unRAID install/upgrade instructions](docs/UNRAID_INSTALL.md). Existing users
@@ -107,12 +110,14 @@ count includes failed attempts processed in the batch, not only successful files
 Failed rows retain the specific saved failure cause and retry count. Older generic
 failure records gain new details after retrying.
 
-View download link opens an editable dialog for pending/failed/interrupted files.
+View download link opens an editable Sheet for pending/failed/interrupted files.
 Stop jobs first. Save URL keeps filename/destination, marks the item queued and does
 not start it. Manually edited links persist across restart/requeue. Viewing/opening
 a link is authenticated; private URLs are not included in ordinary status polls.
 
-Settings shows the container destination and scheduling picker. Change the host
+Settings shows the container destination, saved total speed limit (kbps), maximum
+parallel downloads (1–8), and scheduling picker. Defaults are unlimited speed and
+one file at a time. Changes apply to the next batch and survive restarts. Change the host
 folder through container mappings. Schedules persist and can run after an overdue
 restart; unscheduled manual queues do not auto-start. The container must be available at
 the chosen time. Closing the browser does not cancel background work.
@@ -120,10 +125,10 @@ the chosen time. Closing the browser does not cancel background work.
 ## Development and distribution
 
 ```sh
+pnpm --dir frontend install --frozen-lockfile
+pnpm --dir frontend test
+pnpm --dir frontend build
 .venv/bin/python -m unittest discover -s tests -q
-for script in src/hi10_downloader/static/*.js; do node --check "$script"; done
-node tests/test_polling.cjs
-node tests/test_ui_state.cjs
 .venv/bin/python tests/benchmark.py
 .venv/bin/python tests/e2e.py
 ```
@@ -170,3 +175,20 @@ Monitoring is limited to 200 projects and 100,000 tracked file identities.
 
 Monitoring is included in beta.3. Follow [the installation guide](docs/UNRAID_INSTALL.md)
 to update an existing installation while retaining appdata and downloaded files.
+
+## React UI development
+
+The `feature/react-typescript-ui` branch migrates the interface to React/TypeScript,
+Vite and shadcn Base UI. The published beta.3 image retains the previous interface
+until a future release. Read [the frontend guide](docs/FRONTEND.md) for setup,
+component/theme provenance, API compatibility and validation.
+
+Before running the Python web service from source, build the frontend:
+
+```sh
+pnpm --dir frontend install --frozen-lockfile
+pnpm --dir frontend build
+```
+
+Docker performs the frontend build and tests in a separate pinned Node stage; the
+runtime remains Python/Waitress. Preserve existing unRAID data mappings when testing.

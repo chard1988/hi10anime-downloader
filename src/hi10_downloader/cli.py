@@ -15,7 +15,7 @@ from .parsing import parse_project, project_links, safe_name, mirror_sources
 from .network import client as safe_client, bounded_page
 from .lifecycle import ServiceLocks
 from . import __version__, schema
-from .mirrors import check_mirrors, urls_for, try_next_mirror, MirrorCheckError
+from .mirrors import check_mirrors, try_next_mirror, MirrorCheckError
 
 BASE = "https://hi10anime.com"
 LIST_URL = BASE + "/projects/all-projects"
@@ -139,7 +139,7 @@ def file_folder(output: Path, project_folder: str, item: dict) -> Path:
     return folder
 
 
-def download_one(client: httpx.Client, item: dict, project_url: str, target: Path, progress=None) -> dict:
+def download_one(client: httpx.Client, item: dict, project_url: str, target: Path, progress=None, throttle=None, chunk_size=None) -> dict:
     if urlsplit(item["url"]).scheme not in {"http", "https"}:
         raise ValueError("Download URL must use HTTP or HTTPS")
     deadline = time.monotonic() + int(os.environ.get("HI10_DOWNLOAD_DEADLINE", "21600"))
@@ -170,13 +170,20 @@ def download_one(client: httpx.Client, item: dict, project_url: str, target: Pat
             checksum = hashlib.sha256()
             prefix = bytearray()
             with part.open("wb") as stream:
-                for chunk in response.iter_bytes(1024 * 1024):
+                # Without a limiter, forward actual incoming chunks instead of
+                # buffering 1 MiB and hiding ongoing low-throughput transfers.
+                read_size = chunk_size if chunk_size is not None else (64 * 1024 if throttle else None)
+                for chunk in response.iter_bytes(read_size):
                     if len(prefix) < 4:
                         prefix.extend(chunk[:4 - len(prefix)])
                         if len(prefix) == 4 and prefix != b"\x1a\x45\xdf\xa3":
                             raise ValueError("Response is not a Matroska/EBML file.")
                     if size + len(chunk) > max_size or time.monotonic() > deadline:
                         raise ValueError("Download size or total time limit exceeded.")
+                    if throttle:
+                        throttle(len(chunk))
+                        if time.monotonic() > deadline:
+                            raise ValueError("Download total time limit exceeded.")
                     stream.write(chunk)
                     checksum.update(chunk)
                     size += len(chunk)
@@ -219,12 +226,36 @@ def _download(args) -> None:
     args.output.mkdir(parents=True, exist_ok=True)
     manifest_path = child_path(args.output, "hi10-manifest.json")
     manifest = load_json(manifest_path) if manifest_path.exists() else {}
+    inventory = None
+    format_path = args.state.parent / 'state-format.json'
+    if format_path.exists() and load_json(format_path).get('version') == 4:
+        from .inventory import Inventory
+        if not (args.state.parent / 'library-index.sqlite3').exists():
+            raise ValueError('Library completion index is missing. Restore appdata before downloading.')
+        inventory = Inventory(args.state.parent, args.output)
     failures = []
     with make_client(args.state) as client:
         for project in plan["projects"]:
             sources = mirror_sources(project.get('variants', []))
-            for item in project["files"]:
-                if 'mirrors' not in item and item.get('key'):
+            files = project['files']
+            if inventory is not None:
+                from .content_identity import select_content
+                project = dict(project, id=project.get('id') or hashlib.sha256(project['url'].encode()).hexdigest()[:16])
+                candidates = project.get('variants', files)
+                if 'selected_sections' in project:
+                    candidates = [v for v in candidates if v.get('section_id') in project['selected_sections']]
+                files = select_content(candidates, project['id'], project.get('preferred', 0), project.get('choices'), project.get('section_qualities'), inventory.setting('aliases:' + project['id'], {}))
+            for item in files:
+                if inventory is not None:
+                    from .completion import lookup, SATISFIED
+                    evidence = lookup(inventory, project, item)
+                    if evidence:
+                        if evidence['outcome'] in SATISFIED:
+                            print('Already satisfied by recorded local content: ' + item['filename'])
+                        else:
+                            failures.append(item['filename'] + ': local file needs library review; download held')
+                        continue
+                if inventory is None and 'mirrors' not in item and item.get('key'):
                     alternatives = sources.get((item['key'], item.get('resolution'), item.get('section_id')), [])
                     if item['url'] in alternatives:
                         item = dict(item, mirrors=alternatives)
@@ -237,7 +268,7 @@ def _download(args) -> None:
                 if not record and receipt.exists():
                     record = load_json(receipt)
                 if target.exists():
-                    if record and record["url"] in urls_for(item) and target.stat().st_size == record["size"] and digest(target) == record["sha256"]:
+                    if record and target.stat().st_size == record["size"] and digest(target) == record["sha256"]:
                         manifest[key] = record
                         save_json(manifest_path, manifest)
                         clear_receipt(target)
