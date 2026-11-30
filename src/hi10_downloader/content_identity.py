@@ -73,18 +73,55 @@ def content_id(project_id, item, aliases=None):
     return 'v1:' + hashlib.sha256(json.dumps(values, sort_keys=True).encode()).hexdigest()
 
 
+def selection_descriptor(item):
+    # Creditless openings/endings use several separator styles across releases.
+    # This grouping descriptor never changes the stored completion identity.
+    name = re.sub(r'^\s*[([]h[iIl]10[)\]][_ .-]*', '', item['filename'], flags=re.I)
+    match = re.match(r'^(.*?)[_ .]*-[_ .]*(NC(?:OP|ED))[_ .-]*((?:0[_ .-]+)?\d{1,3})(?=[_ .(\[])', name, re.I)
+    if not match or not re.match(r'^[_ .-]*[([]', name[match.end():]):
+        return describe(item)
+    number = int(re.sub(r'\D', '', match[3]))
+    descriptor = describe(dict(item, filename=f'{match[1]}_-_{number}' + name[match.end():]))
+    if descriptor:
+        descriptor['kind'] = 'opening' if match[2].casefold() == 'ncop' else 'ending'
+        descriptor['edition'] = sorted({*descriptor['edition'], 'creditless'})
+    return descriptor
+
+
+def selection_group_id(project_id, item, aliases=None):
+    """Group cosmetic section variants without changing stored completion IDs/paths."""
+    descriptor = selection_descriptor(item)
+    title = item.get('section_title', '')
+    if not descriptor or not descriptor['title']:
+        return content_id(project_id, item, aliases)
+    caption = re.sub(r'\s+episodes?$', '', normalize(title)).strip() if title else item.get('section_id', '')
+    descriptor['title'] = (aliases or {}).get(descriptor['title'], descriptor['title'])
+    return 'selection:' + hashlib.sha256(json.dumps([project_id, caption, descriptor], sort_keys=True).encode()).hexdigest()
+
+
 def selection_issue(project, aliases=None):
     sections = {s['id'] for s in project.get('sections', [])}
     if any(sid not in sections for sid in project.get('selected_sections', [])):
         return 'Saved section choices no longer map to this scan. Review the project sections before downloading.'
     keys = {item.get('key') for item in project.get('variants', [])}
     keys.update(content_id(project['id'], item, aliases) for item in project.get('variants', []))
+    keys.update(selection_group_id(project['id'], item, aliases) for item in project.get('variants', []))
     if any(value and key not in keys for key, value in project.get('choices', {}).items()):
         return 'Saved file quality choices no longer map to this scan. Review the project quality choices before downloading.'
     for key, choice in project.get('choices', {}).items():
         identities = {content_id(project['id'], item, aliases) for item in project.get('variants', []) if item.get('key') == key}
         if choice and len(identities) > 1:
             return 'A saved file quality choice matches several collections. Review individual content choices before downloading.'
+    groups = {}
+    for item in project.get('variants', []):
+        if project.get('sections') and 'selected_sections' in project and item.get('section_id') not in project['selected_sections']:
+            continue
+        groups.setdefault(selection_group_id(project['id'], item, aliases), []).append(item)
+    for variants in groups.values():
+        file_choices = {int(project.get('choices', {}).get(key, 0)) for item in variants for key in (selection_group_id(project['id'], item, aliases), content_id(project['id'], item, aliases), item.get('key'))} - {0}
+        section_choices = {int(project.get('section_qualities', {}).get(item.get('section_id'), 0)) for item in variants} - {0}
+        if len(file_choices) > 1 or (not file_choices and len(section_choices) > 1):
+            return 'Equivalent sections have conflicting quality choices. Review the project quality choices before downloading.'
     return None
 
 
@@ -92,11 +129,13 @@ def select_content(candidates, project_id, preferred=0, choices=None, section_qu
     """Choose logical content first; mirrors remain confined to one release."""
     groups = {}
     for item in candidates:
-        groups.setdefault(content_id(project_id, item, aliases), []).append(item)
+        groups.setdefault(selection_group_id(project_id, item, aliases), []).append(item)
     selected = []
     for identity, variants in groups.items():
-        logical_choice = int((choices or {}).get(identity, 0))
-        quality = logical_choice or int((section_qualities or {}).get(variants[0].get('section_id'), 0)) or preferred
+        logical_choices = {int((choices or {}).get(key, 0)) for v in variants for key in (identity, content_id(project_id, v, aliases), v.get('key'))} - {0}
+        logical_choice = max(logical_choices, default=0)
+        section_choices = {int((section_qualities or {}).get(v.get('section_id'), 0)) for v in variants} - {0}
+        quality = logical_choice or max(section_choices, default=0) or preferred
         releases = select_files(variants, quality, choices, section_qualities)
         explicit = [v for v in releases if (choices or {}).get(v.get('key'))] if not logical_choice else []
         matching = [v for v in releases if v['resolution'] == quality] if quality else []
@@ -105,7 +144,7 @@ def select_content(candidates, project_id, preferred=0, choices=None, section_qu
         item.pop('mirrors', None)
         if len(mirrors) > 1:
             item['mirrors'] = mirrors
-        selected.append(dict(item, content_id=identity, release_filename=item['filename']))
+        selected.append(dict(item, content_id=content_id(project_id, item, aliases), release_filename=item['filename'], selection_quality_explicit=bool(quality)))
     collisions = {}
     for identity, variants in groups.items():
         for variant in variants:

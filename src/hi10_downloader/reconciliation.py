@@ -400,7 +400,7 @@ class Reconciliation:
             cursor = unmatched[-1]['path']
 
     def explicit(self, project, item):
-        return bool(project.get('choices', {}).get(item.get('content_id')) or project.get('choices', {}).get(item.get('key')) or project.get('section_qualities', {}).get(item.get('section_id')) or project.get('preferred', self.app.catalog.get('default_quality', 0)))
+        return bool(item.get('selection_quality_explicit') or project.get('choices', {}).get(item.get('content_id')) or project.get('choices', {}).get(item.get('key')) or project.get('section_qualities', {}).get(item.get('section_id')) or project.get('preferred', self.app.catalog.get('default_quality', 0)))
 
     @staticmethod
     def _quality(local, item, explicit):

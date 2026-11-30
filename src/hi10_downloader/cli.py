@@ -239,8 +239,11 @@ def _download(args) -> None:
             sources = mirror_sources(project.get('variants', []))
             files = project['files']
             if inventory is not None:
-                from .content_identity import select_content
+                from .content_identity import select_content, selection_issue
                 project = dict(project, id=project.get('id') or hashlib.sha256(project['url'].encode()).hexdigest()[:16])
+                aliases = inventory.setting('aliases:' + project['id'], {})
+                if issue := selection_issue(project, aliases):
+                    raise ValueError(issue)
                 candidates = project.get('variants', files)
                 if 'selected_sections' in project:
                     candidates = [v for v in candidates if v.get('section_id') in project['selected_sections']]
