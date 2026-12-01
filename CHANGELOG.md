@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Add a Remove Projects dropdown with all/selected removal, reviewed selection,
+  automatic metadata backup and preserved downloads/history.
+
 - Group cosmetic duplicate section headings before selecting Highest available,
   including common creditless opening/ending filename variations. Keep existing
   completion IDs and destinations, and hold conflicting saved quality choices.

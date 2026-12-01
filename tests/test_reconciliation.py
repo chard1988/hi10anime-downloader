@@ -523,7 +523,7 @@ class ReconciliationTests(unittest.TestCase):
         self.assertEqual(restored.catalog['projects'], [])
         saved['state'] = 'interrupted'
         self.service.inventory.save_job(saved)
-        with self.assertRaisesRegex(ValueError, 'Remove all projects again'):
+        with self.assertRaisesRegex(ValueError, 'Remove Projects again'):
             self.service.resume({'job_id': job['id']})
 
     def test_storage_measurement_stop_sets_cancellation_via_public_action(self):
@@ -533,6 +533,38 @@ class ReconciliationTests(unittest.TestCase):
             self.assertTrue(self.app.cancel.is_set())
         finally:
             self.app.job['running'] = False
+
+    def test_selected_catalog_removal_preserves_other_projects_media_and_queue(self):
+        target = self.local()
+        other = parse_project(PAGE.replace('Test project', 'Keep project'), URL + '-keep')
+        other.update(id=ident(other['url']), scanned=True, choices={})
+        self.app.catalog['projects'].append(other)
+        self.app.save_catalog()
+        self.app.queue([self.p['id']])
+        queue_before = json.dumps(self.app.items, sort_keys=True)
+        other_path = self.app.project_dir / (other['id'] + '.json')
+        other_before = other_path.read_bytes()
+        media_before = target.read_bytes()
+        job = self.app.action('/api/library/catalog/reset', {'confirm': 'REMOVE PROJECTS', 'ids': [self.p['id']]})
+        wait(self.app)
+        result = self.service.status(job['id'])
+        self.assertEqual(result['state'], 'complete')
+        self.assertEqual([p['id'] for p in self.app.catalog['projects']], [other['id']])
+        self.assertEqual(other_path.read_bytes(), other_before)
+        self.assertTrue(self.app.get_project(other['id'])['scanned'])
+        self.assertEqual(target.read_bytes(), media_before)
+        self.assertEqual(json.dumps(self.app.items, sort_keys=True), queue_before)
+        self.assertTrue((self.app.config / 'library-backups' / result['backup_id'] / 'library.json').exists())
+        self.assertTrue(result['automatic_work_held'])
+        stub = json.loads((self.app.project_dir / (self.p['id'] + '.json')).read_text())
+        self.assertFalse(stub['scanned'])
+
+    def test_selected_catalog_removal_rejects_invalid_selections(self):
+        for ids in ([], ['unknown'], 'all', [True]):
+            with self.subTest(ids=ids), self.assertRaises(ValueError):
+                self.app.action('/api/library/catalog/reset', {'confirm': 'REMOVE PROJECTS', 'ids': ids})
+        self.assertEqual(len(self.app.catalog['projects']), 1)
+
 
 class EquivalentSectionTests(unittest.TestCase):
     def project(self):

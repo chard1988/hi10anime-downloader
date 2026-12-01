@@ -92,7 +92,28 @@ def main():
                 video_before = {str(p): p.read_bytes() for p in folder.glob('*.mkv')}
                 page.get_by_role('button', name='Project library', exact=False).first.click()
                 expect(page.get_by_text('Partially downloaded', exact=True)).to_be_visible()
-                page.get_by_role('button', name='Remove all projects', exact=True).click()
+                extra = parse_project('<h1>Selected removal fixture</h1>', 'https://hi10anime.com/remove-fixture')
+                extra.update(id=ident(extra['url']), scanned=True, choices={})
+                with app.lock:
+                    app.catalog['projects'].append(extra)
+                    app.save_catalog()
+                page.reload()
+                page.get_by_role('button', name='Project library', exact=False).first.click()
+                page.get_by_role('checkbox', name='Select Selected removal fixture', exact=True).check()
+                page.get_by_role('button', name='Remove Projects', exact=True).click()
+                page.get_by_role('menuitem', name='Remove selected', exact=True).click()
+                selected_reset = page.get_by_role('dialog', name='Remove selected projects', exact=True)
+                expect(selected_reset.get_by_text('Selected removal fixture', exact=True)).to_be_visible()
+                selected_reset.get_by_label('Type REMOVE PROJECTS to confirm', exact=True).fill('REMOVE PROJECTS')
+                selected_reset.get_by_role('button', name='Back up and remove projects', exact=True).click()
+                expect(selected_reset).to_be_hidden()
+                expect(page.get_by_role('checkbox', name='Select Selected removal fixture', exact=True)).to_have_count(0, timeout=20000)
+                expect(page.get_by_role('checkbox', name='Select Reconciliation fixture', exact=True)).to_be_visible()
+                assert [p['id'] for p in app.catalog['projects']] == [project['id']]
+                assert app.get_project(project['id'])['scanned']
+                assert video_before == {str(p): p.read_bytes() for p in folder.glob('*.mkv')}
+                page.get_by_role('button', name='Remove Projects', exact=True).click()
+                page.get_by_role('menuitem', name='Remove all', exact=True).click()
                 reset = page.get_by_role('dialog', name='Remove all projects', exact=True)
                 expect(reset.get_by_role('button', name='Back up and remove projects', exact=True)).to_be_disabled()
                 reset.get_by_label('Type REMOVE PROJECTS to confirm', exact=True).fill('REMOVE PROJECTS')

@@ -95,10 +95,15 @@ class Reconciliation:
             raise ValueError('Type REMOVE PROJECTS to back up and remove the project catalog.')
         if not self.app.catalog['projects']:
             raise ValueError('The project catalog is already empty.')
+        ids = data.get('ids')
+        known = {p['id'] for p in self.app.catalog['projects']}
+        if ids is not None and (not isinstance(ids, list) or not ids or len(ids) > len(known) or any(not isinstance(pid, str) or pid not in known for pid in ids)):
+            raise ValueError('Select valid projects to remove.')
+        targets = set(ids) if ids is not None else known
         if shutil.disk_usage(self.app.config).free < 1024**3:
             raise ValueError('Keep at least 1 GiB free in appdata before catalog removal.')
         job = {'id': uuid.uuid4().hex, 'state': 'applying', 'revision': 1, 'mode': 'catalog_reset',
-               'created_at': time.time(), 'message': 'Backing up the project catalog', 'planned_backup_id': uuid.uuid4().hex}
+               'created_at': time.time(), 'message': 'Backing up the project catalog', 'planned_backup_id': uuid.uuid4().hex, 'project_ids': sorted(targets)}
         self.inventory.save_job(job)
         self.inventory.set_setting('maintenance_hold', True)
         self.inventory.set_setting('latest_preview', job['id'])
@@ -110,11 +115,13 @@ class Reconciliation:
                 with self.app.lock:
                     stubs = []
                     for entry in self.app.catalog['projects']:
+                        if entry['id'] not in targets:
+                            continue
                         project = self.app.load_project(entry)
                         stub = {key: project[key] for key in ('id', 'url', 'title', 'folder', 'preferred', 'choices', 'selected_sections', 'section_qualities') if key in project}
                         stub.update(scanned=False, variants=[], files=[], sections=[], error=None)
                         stubs.append(stub)
-                    catalog = dict(self.app.catalog, projects=[], catalog_reset=job['id'])
+                    catalog = dict(self.app.catalog, projects=[p for p in self.app.catalog['projects'] if p['id'] not in targets], catalog_reset=job['id'])
                     with transaction(self.app.config, self.app.output):
                         for stub in stubs:
                             save_json(self.app.project_dir / (stub['id'] + '.json'), stub)
@@ -122,7 +129,8 @@ class Reconciliation:
                     self.app.catalog = catalog
                     self.app._details.clear()
                     self.app._positions.clear()
-                    self.app._summaries.clear()
+                    for project_id in targets:
+                        self.app._summaries.pop(project_id, None)
                     self.app.touch_library()
                 self._save(job, state='complete', backup_id=backup_id,
                            message='Projects removed. Refresh projects to fetch a fresh list, then scan pages. Videos and completion records retained.')
@@ -548,7 +556,7 @@ class Reconciliation:
         self.app.idle()
         job = self.inventory.job(data.get('job_id'))
         if job and job.get('mode') == 'catalog_reset':
-            raise ValueError('Review the catalog and its backup, then use Remove all projects again if removal is still needed.')
+            raise ValueError('Review the catalog and its backup, then use Remove Projects again if removal is still needed.')
         if not job or job['state'] not in {'interrupted', 'cancelled', 'failed'}:
             raise ValueError('Only an interrupted maintenance job can be restarted.')
         self.inventory.confirm_root()
