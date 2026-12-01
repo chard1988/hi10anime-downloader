@@ -10,8 +10,8 @@ remain disabled. Historical audit reports describe their dated earlier snapshots
 
 ## Git-flow release procedure
 
-1. Start `git flow release start 0.4.0-beta.1` from develop.
-2. Align pyproject/__version__ (`0.4.0b1`), Docker metadata (`0.4.0-beta.1`),
+1. Start `git flow release start 0.4.0-beta.2` from develop.
+2. Align pyproject/__version__ (`0.4.0b2`), Docker metadata (`0.4.0-beta.2`),
    changelog, release notes, template, Compose and installer. release_metadata.py
    rejects mismatched refs and all stable versions.
 3. Push the release branch. release-beta.yml builds and tests it without publishing.

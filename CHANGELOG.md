@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.4.0b2 — 2026-12-01 testing prerelease
+
 - Add a Remove Projects dropdown with all/selected removal, reviewed selection,
   automatic metadata backup and preserved downloads/history.
 
