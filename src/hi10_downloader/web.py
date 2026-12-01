@@ -129,7 +129,7 @@ class Application(RuntimeState):
             from .reconciliation import Reconciliation
             self.reconciliation = Reconciliation(self)
             compatible = (self.catalog.get('completion_operation') == self.reconciliation._active_operation
-                          and self.catalog.get('content_identity_version') == 1)
+                          and self.catalog.get('content_identity_version') == 2)
             try:
                 self.reconciliation.check_root(force=True)
             except (ValueError, OSError):
@@ -307,6 +307,8 @@ class Application(RuntimeState):
                     self.job['done'] = index + 1
                     failures += bool(project.get('error'))
                     self.save_catalog(project)
+                    if not project.get('error'):
+                        self.refresh_queued_links(project)
                 if self.cancel.wait(1):
                     raise Cancelled()
         with self.lock:
@@ -458,17 +460,17 @@ class Application(RuntimeState):
             groups = {}
             for variant in p['variants']:
                 if self.reconciliation is not None:
-                    from .content_identity import content_id
+                    from .content_identity import selection_group_id
                     aliases = self.reconciliation.aliases(p['id'])
-                    identity = content_id(p['id'], variant, aliases)
-                    chosen = next((item for item in selected.values() if content_id(p['id'], item, aliases) == identity), None)
+                    identity = selection_group_id(p['id'], variant, aliases)
+                    chosen = next((item for item in selected.values() if selection_group_id(p['id'], item, aliases) == identity), None)
                     if chosen is None:
                         continue
                     key = identity
                 else:
                     chosen = selected[variant['key']]
                     key = variant['key']
-                groups.setdefault(key, {'key': chosen.get('content_id', chosen['key']), 'filename': chosen['filename'], 'qualities': set(), 'selected': chosen['resolution'], 'section_id': chosen.get('section_id')})['qualities'].add(variant['resolution'])
+                groups.setdefault(key, {'key': key, 'filename': chosen['filename'], 'qualities': set(), 'selected': chosen['resolution'], 'section_id': chosen.get('section_id')})['qualities'].add(variant['resolution'])
             sections = []
             for section in p.get('sections', []):
                 section_files = [f for f in selected.values() if f.get('section_id') == section['id']]
@@ -482,7 +484,46 @@ class Application(RuntimeState):
                 aliases = self.reconciliation.aliases(p['id'])
                 valid_keys = {key for key in valid_keys if len({content_id(p['id'], v, aliases) for v in p['variants'] if v['key'] == key}) == 1}
             valid_keys.update(selected)
-            return {'id': p['id'], 'title': p['title'], 'sections': sections, 'files': [g | {'qualities': sorted(g['qualities'], reverse=True)} for g in groups.values()], 'choices': {key: value for key, value in p.get('choices', {}).items() if key in valid_keys}}
+            choices = {key: value for key, value in p.get('choices', {}).items() if key in valid_keys}
+            if self.reconciliation is not None:
+                choices = {}
+                for variant in p['variants']:
+                    group = selection_group_id(p['id'], variant, aliases)
+                    values = [int(p.get('choices', {}).get(key, 0)) for key in (group, content_id(p['id'], variant, aliases), variant['key'])]
+                    if any(values):
+                        choices[group] = max(choices.get(group, 0), *values)
+            return {'id': p['id'], 'title': p['title'], 'sections': sections, 'files': [g | {'qualities': sorted(g['qualities'], reverse=True)} for g in groups.values()], 'choices': choices}
+
+    @staticmethod
+    def queued_release_key(item, filename=None):
+        return ('release', item.get('release_filename', item.get('filename', filename)),
+                item.get('resolution'), item.get('section_id'))
+
+    def refresh_queued_links(self, project, entries=None, save=True):
+        """Refresh same-release URLs only; never retarget quality or destination."""
+        if not project.get('scanned') or project.get('error'):
+            return 0
+        index = self._logical_selection_cache.get(project['id'])
+        if index is None:
+            index = {self.queued_release_key(item): item for item in self.selected(project)}
+        changed = 0
+        for entry in self.items if entries is None else entries:
+            if entry.get('project_id') != project['id'] or entry['status'] not in {'queued', 'failed', 'interrupted'} or entry.get('url_override'):
+                continue
+            old = entry.get('file', {})
+            selected = index.get(self.queued_release_key(old, entry.get('filename')))
+            if selected is None:
+                continue
+            replacement = dict(old, url=selected['url'])
+            replacement.pop('mirrors', None)
+            if selected.get('mirrors'):
+                replacement['mirrors'] = list(selected['mirrors'])
+            if replacement != old:
+                entry['file'] = replacement
+                changed += 1
+        if changed and save:
+            self.save_queue()
+        return changed
 
     def queue(self, ids, file_keys=None, monitoring=False):
         with self.lock:
@@ -554,7 +595,7 @@ class Application(RuntimeState):
     def entry_eligible(self, entry):
         if self.reconciliation is None:
             return True
-        from .content_identity import content_id
+        from .content_identity import content_id, selection_group_id
         cache_key = entry.get('id', id(entry))
         if cache_key in self._eligibility_cache:
             return self._eligibility_cache[cache_key]
@@ -567,8 +608,11 @@ class Application(RuntimeState):
             aliases = self.reconciliation.aliases(project['id'])
             identity = content_id(project['id'], entry['file'], aliases)
             if project['id'] not in self._logical_selection_cache:
-                self._logical_selection_cache[project['id']] = {content_id(project['id'], item, aliases): item for item in self.selected(project)}
+                self._logical_selection_cache[project['id']] = {key: item for item in self.selected(project)
+                    for key in (content_id(project['id'], item, aliases), selection_group_id(project['id'], item, aliases), self.queued_release_key(item))}
             selected = self._logical_selection_cache[project['id']].get(entry['file'].get('content_id')) or self._logical_selection_cache[project['id']].get(identity)
+            if selected is None:
+                selected = self._logical_selection_cache[project['id']].get(selection_group_id(project['id'], entry['file'], aliases))
             if selected is None or selected.get('resolution') != entry['file'].get('resolution'):
                 self._eligibility_cache[cache_key] = False
                 return False
@@ -685,6 +729,13 @@ class Application(RuntimeState):
                                 continue
                     if self.download_cancel.is_set():
                         raise Cancelled()
+                    with self.lock:
+                        try:
+                            project = self.get_project(entry.get('project_id'))
+                        except (ValueError, OSError, KeyError):
+                            project = None
+                        if project is not None:
+                            self.refresh_queued_links(project, [entry], save=False)
                     item = entry.get('file', {})
                     received = 0
                     def progress(size, total):
@@ -697,6 +748,10 @@ class Application(RuntimeState):
                             received = size
                             entry.update(bytes=size, total=total)
                     with self.lock:
+                        if self.reconciliation is not None and not self.entry_eligible(entry):
+                            self.download_job['done'] += 1
+                            continue
+                        item = entry.get('file', {})  # Capture after any concurrent scan's URL refresh.
                         if self.download_job.get('source') == 'monitor' and (self.monitoring.state['paused'] or entry.get('project_id') not in self.monitoring.state['projects'] or entry.get('project_id') in self.catalog.get('excluded_ids', [])):
                             continue
                         if entry.get('monitor_auto'):
@@ -1061,9 +1116,41 @@ class Application(RuntimeState):
                         if self.reconciliation is not None:
                             from .content_identity import content_id
                             available.setdefault(content_id(project['id'], variant, self.reconciliation.aliases(project['id'])), {0}).add(variant['resolution'])
+                    if self.reconciliation is not None:
+                        from .content_identity import selection_group_id
+                        equivalents = {}
+                        aliases = self.reconciliation.aliases(project['id'])
+                        for variant in project['variants']:
+                            equivalents.setdefault(selection_group_id(project['id'], variant, aliases), []).append(variant)
+                        choice_groups = {}
+                        for group, variants in equivalents.items():
+                            qualities = {0, *(v['resolution'] for v in variants)}
+                            available[group] = qualities
+                            choice_groups[group] = group
+                            for variant in variants:
+                                available[content_id(project['id'], variant, aliases)].update(qualities)
+                                choice_groups[content_id(project['id'], variant, aliases)] = group
+                                old_group = choice_groups.get(variant['key'], group)
+                                choice_groups[variant['key']] = group if old_group == group else None
                     if not isinstance(choices, dict) or any(key not in available or int(value) not in available[key] for key, value in choices.items()):
                         raise ValueError('Choose a detected file quality')
-                    project['choices'] = {key: int(value) for key, value in choices.items()}
+                    if self.reconciliation is not None:
+                        normalized = {}
+                        for key, value in choices.items():
+                            group = choice_groups[key]
+                            value = int(value)
+                            if group is None:
+                                if value:
+                                    raise ValueError('A saved file quality choice matches several collections. Review individual content choices.')
+                                continue
+                            if group in choices and key != group:
+                                continue
+                            if group in normalized and normalized[group] and value and normalized[group] != value:
+                                raise ValueError('Equivalent sections have conflicting quality choices. Review the project quality choices.')
+                            normalized[group] = value or normalized.get(group, 0)
+                        project['choices'] = normalized
+                    else:
+                        project['choices'] = {key: int(value) for key, value in choices.items()}
                 section_ids = {section['id'] for section in project.get('sections', [])}
                 if 'sections' in data:
                     selected_sections = data['sections']

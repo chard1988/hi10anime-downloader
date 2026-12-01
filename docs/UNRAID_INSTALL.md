@@ -1,8 +1,8 @@
 # Install Hi10 Download Manager on unRAID
 
-Version: **0.4.0-beta.1**, Linux/amd64, testing prerelease.
-Image: `ghcr.io/chard1988/hi10anime-downloader:0.4.0-beta.1`.
-Release: https://github.com/chard1988/hi10anime-downloader/releases/tag/v0.4.0-beta.1
+Version: **0.4.0-beta.2**, Linux/amd64, testing prerelease.
+Image: `ghcr.io/chard1988/hi10anime-downloader:0.4.0-beta.2`.
+Release: https://github.com/chard1988/hi10anime-downloader/releases/tag/v0.4.0-beta.2
 
 This beta has disclosed security findings and embedded-browser compatibility
 limitations. Use a private LAN/Tailnet for testing. It is not a stable release,
@@ -32,7 +32,7 @@ GitHub reference: https://docs.github.com/en/packages/working-with-a-github-pack
 3. Open **Docker → hi10-downloader → Edit**. Change **Repository** to:
 
    ```text
-   ghcr.io/chard1988/hi10anime-downloader:0.4.0-beta.1
+   ghcr.io/chard1988/hi10anime-downloader:0.4.0-beta.2
    ```
 
 4. Keep the existing `/config`, `/downloads`, host web port and app password.
@@ -62,8 +62,8 @@ Open the unRAID Terminal and run as root:
 set -eu
 mkdir -p /mnt/user/appdata/hi10-install
 cd /mnt/user/appdata/hi10-install
-curl -fL --retry 3 -o hi10-unraid.tar.gz https://github.com/chard1988/hi10anime-downloader/releases/download/v0.4.0-beta.1/hi10-unraid.tar.gz
-curl -fL --retry 3 -o SHA256SUMS https://github.com/chard1988/hi10anime-downloader/releases/download/v0.4.0-beta.1/SHA256SUMS
+curl -fL --retry 3 -o hi10-unraid.tar.gz https://github.com/chard1988/hi10anime-downloader/releases/download/v0.4.0-beta.2/hi10-unraid.tar.gz
+curl -fL --retry 3 -o SHA256SUMS https://github.com/chard1988/hi10anime-downloader/releases/download/v0.4.0-beta.2/SHA256SUMS
 awk '$2 == "hi10-unraid.tar.gz" {print}' SHA256SUMS | sha256sum -c -
 tar -xzf hi10-unraid.tar.gz
 cd hi10-unraid
@@ -82,7 +82,7 @@ and configure:
 
 | Field | Value |
 | --- | --- |
-| Repository | `ghcr.io/chard1988/hi10anime-downloader:0.4.0-beta.1` |
+| Repository | `ghcr.io/chard1988/hi10anime-downloader:0.4.0-beta.2` |
 | Network Type | Bridge |
 | Privileged | Off |
 | Container Web Port | `8080` |
@@ -143,4 +143,4 @@ Dashboard is the landing page; Projects contains the library table and project c
 
 Existing libraries do not need to be cleared during upgrade. Enable Library tools with `HI10_RECONCILIATION=1` to preview existing downloads. Automatic work is held on first activation for review. Applying reviewed evidence activates metadata format 4; retain the completion SQLite index with all appdata backups afterward. Downgrade requires restoring a matching complete metadata backup, not deleting SQLite or merely changing the image tag.
 
-If you choose to clear the catalog, Projects → Remove all projects requires `REMOVE PROJECTS` and backs up private metadata first. It retains downloaded videos and completion evidence. Refresh projects fetches the fresh listing, then Scan all pages scans included pages. Review existing files in Library tools before explicitly resuming automatic work. Installing the image does not run catalog removal or a full library scan.
+If you choose to clear the catalog, Projects → Remove Projects → Remove all requires `REMOVE PROJECTS` and backs up private metadata first. It retains downloaded videos and completion evidence. Refresh projects fetches the fresh listing, then Scan all pages scans included pages. Review existing files in Library tools before explicitly resuming automatic work. To remove only checked projects, use Remove Projects → Remove selected; unselected entries keep their scan results. Refresh can restore removed projects still listed on Hi10. Installing the image does not run catalog removal or a full library scan.

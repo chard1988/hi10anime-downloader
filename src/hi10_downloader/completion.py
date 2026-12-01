@@ -36,7 +36,7 @@ def lookup(inventory, project, item, default_quality=0, aliases=None, operation=
     from .parsing import resolution
     actual_quality = resolution(PurePosixPath(row['path']).name)
     target = item.get('resolution', 0)
-    explicit = bool(project.get('choices', {}).get(identity) or project.get('choices', {}).get(item.get('key')) or project.get('section_qualities', {}).get(item.get('section_id')) or project.get('preferred', default_quality))
+    explicit = bool(item.get('selection_quality_explicit') or project.get('choices', {}).get(identity) or project.get('choices', {}).get(item.get('key')) or project.get('section_qualities', {}).get(item.get('section_id')) or project.get('preferred', default_quality))
     if target and (actual_quality != target if explicit else actual_quality < target):
         return None  # An existing lower quality copy does not satisfy a newly discovered upgrade.
     try:

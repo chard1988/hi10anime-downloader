@@ -97,3 +97,45 @@ class RescanCompletedTests(unittest.TestCase):
             self.app.run_downloads()
         self.assertEqual(first['status'], 'failed')
         self.assertIn('untracked or changed', first['message'])
+
+    def test_successful_rescan_refreshes_failed_queue_urls_without_requeue(self):
+        first = self.finish_first_file()
+        failed = self.app.items[1]
+        failed.update(bytes=123, message='Old failure')
+        original_id = failed['id']
+        original_name = failed['filename']
+        changed_page = PAGE.replace('https://mirror.test/', 'https://replacement.test/')
+        with patch.object(self.app, 'verify'), patch('hi10_downloader.web.make_client', return_value=httpx.Client()), \
+                patch('hi10_downloader.web.fetch_page', return_value=changed_page), patch.object(self.app.cancel, 'wait', return_value=False):
+            self.app.scan_projects([self.p['id']])
+        self.assertTrue(failed['file']['url'].startswith('https://replacement.test/'))
+        self.assertTrue(first['file']['url'].startswith('https://mirror.test/'))
+        self.assertEqual((failed['id'], failed['filename'], failed['status'], failed['bytes'], failed['message']),
+                         (original_id, original_name, 'failed', 123, 'Old failure'))
+        self.assertEqual(len(self.app.items), 2)
+
+    def test_url_refresh_preserves_manual_links_and_active_transfers(self):
+        self.app.queue([self.p['id']])
+        a, b = self.app.items
+        a['url_override'] = 'https://manual.invalid/file.mkv'
+        a['file'] = dict(a['file'], url=a['url_override'])
+        b['status'] = 'downloading'
+        old_b = b['file']['url']
+        for variant in self.p['variants']:
+            variant['url'] = variant['url'].replace('mirror.test', 'replacement.test')
+        self.assertEqual(self.app.refresh_queued_links(self.p), 0)
+        self.assertEqual(a['file']['url'], a['url_override'])
+        self.assertEqual(b['file']['url'], old_b)
+
+    def test_old_queue_refreshes_from_cached_scan_before_network_transfer(self):
+        self.app.queue([self.p['id']])
+        for variant in self.p['variants']:
+            variant['url'] = variant['url'].replace('mirror.test', 'replacement.test')
+        seen = []
+        def respond(request):
+            seen.append(request.url.host)
+            return httpx.Response(200, content=b'\x1a\x45\xdf\xa3fixture-video')
+        with patch('hi10_downloader.web.make_client', return_value=httpx.Client(transport=httpx.MockTransport(respond))):
+            self.app.run_downloads()
+        self.assertTrue(seen)
+        self.assertEqual(set(seen), {'replacement.test'})

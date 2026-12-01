@@ -523,7 +523,7 @@ class ReconciliationTests(unittest.TestCase):
         self.assertEqual(restored.catalog['projects'], [])
         saved['state'] = 'interrupted'
         self.service.inventory.save_job(saved)
-        with self.assertRaisesRegex(ValueError, 'Remove all projects again'):
+        with self.assertRaisesRegex(ValueError, 'Remove Projects again'):
             self.service.resume({'job_id': job['id']})
 
     def test_storage_measurement_stop_sets_cancellation_via_public_action(self):
@@ -533,3 +533,169 @@ class ReconciliationTests(unittest.TestCase):
             self.assertTrue(self.app.cancel.is_set())
         finally:
             self.app.job['running'] = False
+
+    def test_selected_catalog_removal_preserves_other_projects_media_and_queue(self):
+        target = self.local()
+        other = parse_project(PAGE.replace('Test project', 'Keep project'), URL + '-keep')
+        other.update(id=ident(other['url']), scanned=True, choices={})
+        self.app.catalog['projects'].append(other)
+        self.app.save_catalog()
+        self.app.queue([self.p['id']])
+        queue_before = json.dumps(self.app.items, sort_keys=True)
+        other_path = self.app.project_dir / (other['id'] + '.json')
+        other_before = other_path.read_bytes()
+        media_before = target.read_bytes()
+        job = self.app.action('/api/library/catalog/reset', {'confirm': 'REMOVE PROJECTS', 'ids': [self.p['id']]})
+        wait(self.app)
+        result = self.service.status(job['id'])
+        self.assertEqual(result['state'], 'complete')
+        self.assertEqual([p['id'] for p in self.app.catalog['projects']], [other['id']])
+        self.assertEqual(other_path.read_bytes(), other_before)
+        self.assertTrue(self.app.get_project(other['id'])['scanned'])
+        self.assertEqual(target.read_bytes(), media_before)
+        self.assertEqual(json.dumps(self.app.items, sort_keys=True), queue_before)
+        self.assertTrue((self.app.config / 'library-backups' / result['backup_id'] / 'library.json').exists())
+        self.assertTrue(result['automatic_work_held'])
+        stub = json.loads((self.app.project_dir / (self.p['id'] + '.json')).read_text())
+        self.assertFalse(stub['scanned'])
+
+    def test_selected_catalog_removal_rejects_invalid_selections(self):
+        for ids in ([], ['unknown'], 'all', [True]):
+            with self.subTest(ids=ids), self.assertRaises(ValueError):
+                self.app.action('/api/library/catalog/reset', {'confirm': 'REMOVE PROJECTS', 'ids': ids})
+        self.assertEqual(len(self.app.catalog['projects']), 1)
+
+
+class EquivalentSectionTests(unittest.TestCase):
+    def project(self):
+        html = '''<h1>Akame collection</h1>
+        <h2>Akame ga Kill</h2><a href="https://fresh.invalid/(Hi10)_Akame_ga_Kill!_-_01_(BD_1080p)_(New).mkv">1080p</a>
+        <h2>Akame ga Kill!!</h2><a href="https://old.invalid/(Hi10)_Akame_ga_Kill!_-_01_(BD_720p)_(Old).mkv">720p</a>
+        <h2>Akame ga Kill Theater</h2><a href="https://fresh.invalid/(Hi10)_Akame_ga_Kill_Theater_-_01_(BD_1080p)_(New).mkv">1080p</a>
+        <h2>Akame Ga Kill! Theater Episodes</h2><a href="https://old.invalid/(Hi10)_Akame_ga_Kill!_Theater_-_01_(BD_720p)_(Old).mkv">720p</a>'''
+        p = parse_project(html, URL)
+        p.update(id=ident(URL), scanned=True, choices={})
+        return p
+
+    def test_equivalent_heading_punctuation_and_episode_suffix_do_not_duplicate_quality(self):
+        p = self.project()
+        files = select_content(p['variants'], p['id'])
+        self.assertEqual(len(files), 2)
+        self.assertTrue(all(item['resolution'] == 1080 for item in files))
+        for item in files:
+            original = next(v for v in p['variants'] if v['url'] == item['url'])
+            self.assertEqual(item['content_id'], content_id(p['id'], original))
+            self.assertEqual(item['subfolder'], original['subfolder'])
+
+    def test_explicit_content_quality_can_choose_equivalent_lower_section(self):
+        p = self.project()
+        high = next(v for v in p['variants'] if v['resolution'] == 1080)
+        files = select_content(p['variants'], p['id'], choices={content_id(p['id'], high): 720})
+        chosen = next(v for v in files if 'Theater' not in v['filename'])
+        self.assertEqual(chosen['resolution'], 720)
+
+    def test_distinct_collection_and_edition_headings_remain_distinct(self):
+        html = '<h1>Collection</h1>' + ''.join(f'<h2>{title}</h2><a href="https://fixture.invalid/{number}/Show_-_01_(1080p).mkv">1080p</a>' for number,title in enumerate(['Collection A','Collection B','Show English','Show Japanese']))
+        p = parse_project(html, URL)
+        self.assertEqual(len(select_content(p['variants'], ident(URL))), 4)
+
+    def test_equivalent_group_details_and_file_choice_keep_stable_completion_ids(self):
+        with tempfile.TemporaryDirectory() as directory, patch.dict(os.environ, {'HI10_RECONCILIATION': '1'}):
+            root = Path(directory)
+            app = Application(root / 'config', root / 'downloads', password='test-password')
+            p = self.project()
+            app.catalog['projects'] = [p]
+            detail = app.details(p['id'])
+            self.assertEqual(len(detail['files']), 2)
+            self.assertTrue(all(set(row['qualities']) == {720, 1080} for row in detail['files']))
+            key = detail['files'][0]['key']
+            app.action('/api/project/settings', {'id': p['id'], 'choices': {key: 720}})
+            item = next(v for v in app.selected(app.get_project(p['id'])) if 'Theater' not in v['filename'])
+            self.assertEqual(item['resolution'], 720)
+            self.assertTrue(item['selection_quality_explicit'])
+            app.shutdown.set()
+
+    def test_conflicting_equivalent_section_preferences_require_review(self):
+        from hi10_downloader.content_identity import selection_issue
+        p = self.project()
+        p['section_qualities'] = {v['section_id']:v['resolution'] for v in p['variants']}
+        self.assertIn('conflicting quality choices', selection_issue(p))
+
+    def test_old_lower_quality_queue_is_superseded_without_changing_its_history(self):
+        with tempfile.TemporaryDirectory() as directory, patch.dict(os.environ, {'HI10_RECONCILIATION': '1'}):
+            root = Path(directory)
+            app = Application(root / 'config', root / 'downloads', password='test-password')
+            p = self.project()
+            all_variants = p['variants']
+            p['variants'] = [v for v in all_variants if v['resolution'] == 720]
+            app.catalog['projects'] = [p]
+            app.queue([p['id']])
+            old = [(row['id'],row['filename'],row['file']['url']) for row in app.items]
+            p['variants'] = all_variants
+            app.touch_library()
+            self.assertEqual(app.pending_count(), 0)
+            self.assertEqual([(row['id'],row['filename'],row['file']['url']) for row in app.items], old)
+            app.shutdown.set()
+
+    def test_creditless_special_separator_variants_group_without_merging_regular_episodes(self):
+        names = [
+            '(Hi10)_Akame_ga_Kill!_-_01_(BD_1080p)_(New).mkv',
+            '(Hi10)_Akame_ga_Kill!_-_NCED02_(BD_1080p)_(New).mkv',
+            '(Hi10)_Akame_ga_Kill!_-_NCED_-_02_(BD_720p)_(Old).mkv',
+            '(Hi10)_Akame_ga_Kill!_-_NCED_-0_2_(BD_720p)_(Old).mkv',
+            '(Hi10)_Akame_ga_Kill!_-_NCOP02_(BD_1080p)_(New).mkv',
+            '(Hi10)_Akame_ga_Kill!_-_NCOP_-_02_(BD_720p)_(Old).mkv',
+        ]
+        p = parse_project('<h1>Show</h1>' + ''.join(f'<a href="https://fixture.invalid/{name}">Download</a>' for name in names), URL)
+        files = select_content(p['variants'], ident(URL))
+        self.assertEqual(len(files), 3)
+        self.assertTrue(all(v['resolution'] == 1080 for v in files))
+        for item in files:
+            self.assertEqual(item['content_id'], content_id(ident(URL), item))
+
+    def test_disabled_section_quality_preferences_do_not_block_enabled_selection(self):
+        from hi10_downloader.content_identity import selection_issue
+        p = self.project()
+        p['selected_sections'] = [v['section_id'] for v in p['variants'] if v['resolution'] == 1080]
+        p['section_qualities'] = {v['section_id']: v['resolution'] for v in p['variants']}
+        self.assertIsNone(selection_issue(p))
+
+    def test_equivalent_file_preference_roundtrip_720_1080_and_default(self):
+        with tempfile.TemporaryDirectory() as directory, patch.dict(os.environ, {'HI10_RECONCILIATION': '1'}):
+            root = Path(directory)
+            app = Application(root/'config',root/'downloads',password='test-password')
+            p = self.project()
+            app.catalog['projects'] = [p]
+            key = app.details(p['id'])['files'][0]['key']
+            for quality in (720,1080,0):
+                app.action('/api/project/settings', {'id':p['id'],'choices':{key:quality}})
+                detail=app.details(p['id'])
+                row=next(row for row in detail['files'] if 'Theater' not in row['filename'])
+                self.assertEqual(row['key'],key)
+                self.assertEqual(detail['choices'].get(key,0),quality)
+                from hi10_downloader.content_identity import selection_issue
+                self.assertIsNone(selection_issue(app.get_project(p['id'])))
+                self.assertEqual(row['selected'], quality or 1080)
+            app.shutdown.set()
+
+    def test_ambiguous_old_quality_key_is_not_silently_assigned_to_one_collection(self):
+        with tempfile.TemporaryDirectory() as directory, patch.dict(os.environ, {'HI10_RECONCILIATION': '1'}):
+            root=Path(directory)
+            app=Application(root/'config',root/'downloads',password='test-password')
+            p=parse_project('<h1>Collection</h1><a href="https://fixture.invalid/A/01_720p.mkv">720p</a><a href="https://fixture.invalid/B/01_1080p.mkv">1080p</a>',URL)
+            p.update(id=ident(URL),scanned=True,choices={})
+            app.catalog['projects']=[p]
+            with self.assertRaisesRegex(ValueError,'several collections'):
+                app.action('/api/project/settings',{'id':p['id'],'choices':{p['variants'][0]['key']:720}})
+            self.assertEqual(p['choices'],{})
+            app.shutdown.set()
+
+    def test_actual_akame_section_fixture_selects_52_existing_high_quality_releases(self):
+        p=json.loads((Path(__file__).parent/'fixtures/akame_sections.json').read_text())
+        files=select_content(p['variants'],p['id'])
+        self.assertEqual(len(files),52)
+        self.assertTrue(all(v['resolution']==1080 and v['url'].startswith('https://fresh.invalid/') for v in files))
+        for item in files:
+            original=next(v for v in p['variants'] if v['url']==item['url'])
+            self.assertEqual(item['content_id'],content_id(p['id'],original))
+            self.assertEqual(item['subfolder'],original['subfolder'])

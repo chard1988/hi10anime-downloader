@@ -2,6 +2,18 @@
 
 ## Unreleased
 
+## 0.4.0b2 — 2026-12-01 testing prerelease
+
+- Add a Remove Projects dropdown with all/selected removal, reviewed selection,
+  automatic metadata backup and preserved downloads/history.
+
+- Group cosmetic duplicate section headings before selecting Highest available,
+  including common creditless opening/ending filename variations. Keep existing
+  completion IDs and destinations, and hold conflicting saved quality choices.
+- Refresh same-release pending/failed queue URLs from successful scans and before
+  transfers, preserving manual overrides, active transfers and completed history.
+
+
 ## 0.4.0b1 — 2026-11-30 testing prerelease
 
 - Add a dedicated Dashboard with recorded library history, shadcn area charts and
