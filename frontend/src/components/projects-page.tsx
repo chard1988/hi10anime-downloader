@@ -260,7 +260,7 @@ export function ProjectsPage({ app, onDownloads }: { app: Application; onDownloa
         </div>
         <ButtonGroup className="max-w-full flex-wrap">
           {state.library_tools && <LibraryTools app={app} projectIds={included} />}
-          {state.library_tools && <CatalogReset app={app} />}
+          {state.library_tools && <CatalogReset app={app} projectIds={ids} />}
           <Button variant="outline" onClick={() => setMonitorOpen(true)}>
             <Settings2 />
             Monitoring{state.monitoring.count ? ` · ${state.monitoring.count}` : ''}

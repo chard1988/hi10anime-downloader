@@ -355,13 +355,15 @@ Library maintenance holds automatic monitoring/scheduled starts while keeping th
 ### Option A: remove all projects, then fetch a fresh list
 
 1. Stop active scans/downloads and back up your metadata.
-2. In Projects, choose **Remove all projects**.
+2. In Projects, choose **Remove Projects → Remove all**.
 3. Read the Sheet, type **REMOVE PROJECTS**, and click **Back up and remove projects**.
 4. Wait for the background removal to finish. A metadata backup must succeed before the catalog is cleared.
 5. Click **Refresh projects** to fetch Hi10's current list, then **Scan all pages** or scan selected projects.
 6. Use Library tools to discover, review, and apply existing-file matches before resuming downloads or automatic work.
 
 This clears active project entries and old scan results. Stable download folders, saved preferences, exclusions, session, monitoring configuration, queue history, manifest, receipts, and completion associations are retained. Automatic work stays held. Refresh alone does not scan episodes or fully reconcile the filesystem.
+
+To remove only certain projects, check their rows and choose **Remove Projects → Remove selected**. Review the selected names and confirm with **REMOVE PROJECTS**. The app backs up metadata first and keeps unselected projects and their scan results. The same file/history protections and automatic-work hold apply. **Refresh projects** can bring removed projects back if Hi10 still lists them; use **Exclude** to keep projects out of scans and downloads instead.
 
 ### Option B: stage a replacement catalog while keeping the old one active
 
@@ -429,7 +431,7 @@ Stop the newer container, preserve its current metadata and any receipts for dow
 | “Could not download or verify this file” | This can be an older generic saved error. Expand the row and retry the affected file after checking its URL, session, destination permissions, and free space to obtain current details. |
 | Completed files show as missing after a fresh catalog scan | Check the original `/downloads` mapping and preserved manifest/index. Run Library tools discovery/review rather than starting a full download batch immediately. |
 | Existing file is untracked, changed, or needs verification | Use Library tools; uncertain files are preserved and held. Do not delete a valid file simply to get past the message. |
-| No Library tools or Remove all projects button | Enable `HI10_RECONCILIATION=1` in the container/service environment and recreate/restart with the same persistent mappings. |
+| No Library tools or Remove Projects button | Enable `HI10_RECONCILIATION=1` in the container/service environment and recreate/restart with the same persistent mappings. |
 | Verifying session or Restoring library is visible | Inspect progress and allow startup work to finish. Re-import an expired session if verification fails. Do not delete the catalog/appdata as a login fix. |
 | Embedded browser or reCAPTCHA login fails | Import a working desktop browser session. Fill login fields does not submit the website form or bypass CAPTCHA. |
 | Start button is disabled or queued items are skipped | Check active jobs, session status, selection, exclusions, local-file holds, saved quality choices, and whether the file is already satisfied. |

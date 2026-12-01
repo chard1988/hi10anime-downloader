@@ -34,7 +34,8 @@ describe('catalog removal', () => {
       action,
     } as unknown as Application
     render(<CatalogReset app={app} />)
-    await user.click(screen.getByRole('button', { name: 'Remove all projects' }))
+    await user.click(screen.getByRole('button', { name: 'Remove Projects' }))
+    await user.click(await screen.findByRole('menuitem', { name: 'Remove all' }))
     const submit = screen.getByRole('button', { name: 'Back up and remove projects' })
     expect(submit).toBeDisabled()
     fireEvent.change(screen.getByLabelText('Type REMOVE PROJECTS to confirm'), {
@@ -59,6 +60,57 @@ describe('catalog removal', () => {
         }
       />,
     )
-    expect(screen.getByRole('button', { name: 'Remove all projects' })).toBeDisabled()
+    expect(screen.getByRole('button', { name: 'Remove Projects' })).toBeDisabled()
+  })
+})
+
+describe('selected catalog removal menu', () => {
+  it('disables Remove selected until projects are checked', async () => {
+    const user = userEvent.setup()
+    const app = {
+      state: { projects: [{ id: 'one', title: 'One' }] },
+      busy: false,
+      pending: null,
+      action: vi.fn(),
+    } as unknown as Application
+    render(<CatalogReset app={app} />)
+    await user.click(screen.getByRole('button', { name: 'Remove Projects' }))
+    expect(await screen.findByRole('menuitem', { name: 'Remove selected' })).toHaveAttribute(
+      'aria-disabled',
+      'true',
+    )
+    expect(await screen.findByRole('menuitem', { name: 'Remove all' })).not.toHaveAttribute(
+      'aria-disabled',
+      'true',
+    )
+  })
+  it('reviews selected project names and sends only selected IDs', async () => {
+    const user = userEvent.setup()
+    const action = vi.fn().mockResolvedValue(true)
+    const app = {
+      state: {
+        projects: [
+          { id: 'one', title: 'Chosen project' },
+          { id: 'two', title: 'Keep project' },
+        ],
+      },
+      busy: false,
+      pending: null,
+      action,
+    } as unknown as Application
+    render(<CatalogReset app={app} projectIds={['one']} />)
+    await user.click(screen.getByRole('button', { name: 'Remove Projects' }))
+    await user.click(await screen.findByRole('menuitem', { name: 'Remove selected' }))
+    expect(screen.getByText('Chosen project', { exact: true })).toBeVisible()
+    expect(screen.queryByText('Keep project', { exact: true })).not.toBeInTheDocument()
+    fireEvent.change(screen.getByLabelText('Type REMOVE PROJECTS to confirm'), {
+      target: { value: 'REMOVE PROJECTS' },
+    })
+    await user.click(screen.getByRole('button', { name: 'Back up and remove projects' }))
+    expect(action).toHaveBeenCalledWith(
+      '/api/library/catalog/reset',
+      { confirm: 'REMOVE PROJECTS', ids: ['one'] },
+      expect.any(String),
+    )
   })
 })

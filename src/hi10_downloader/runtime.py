@@ -228,7 +228,7 @@ class RuntimeState:
     def write_index(self):
         data = {k: v for k, v in self.catalog.items() if k != 'manifest_signature'}
         if self.reconciliation is not None:
-            data.update(completion_operation=self.reconciliation._active_operation, content_identity_version=1)
+            data.update(completion_operation=self.reconciliation._active_operation, content_identity_version=2)
         else:
             data.pop('completion_operation', None)
             data.pop('content_identity_version', None)
