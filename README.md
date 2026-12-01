@@ -2,7 +2,7 @@
 
 A self-hosted Hi10 project scanner and MKV download manager with a React/TypeScript web interface and a Python CLI. Discover projects, choose video quality, manage a persistent queue, and reconcile files you already downloaded.
 
-**Current version: 0.4.0-beta.1, Linux/amd64 testing prerelease.** Security findings and embedded-browser compatibility limitations remain disclosed in the [release reports](https://github.com/chard1988/hi10anime-downloader/releases/tag/v0.4.0-beta.1). This is not a stable release or a Community Applications listing. Use a private LAN/Tailnet or an appropriately configured HTTPS reverse proxy. ARM and integrated unRAID Tailscale hooks are not advertised as validated.
+**Current version: 0.4.0-beta.2, Linux/amd64 testing prerelease.** Security findings and embedded-browser compatibility limitations remain disclosed in the [release reports](https://github.com/chard1988/hi10anime-downloader/releases/tag/v0.4.0-beta.2). This is not a stable release or a Community Applications listing. Use a private LAN/Tailnet or an appropriately configured HTTPS reverse proxy. ARM and integrated unRAID Tailscale hooks are not advertised as validated.
 
 This project is independent of Hi10. Use it only for content you are authorized to access and download. Supported direct HTTP(S) MKV links and recognized wrappers can be resolved; unsupported hosts, announcement pages, archives, or changed website markup may require additional resolver support.
 
@@ -32,7 +32,7 @@ This project is independent of Hi10. Use it only for content you are authorized 
 Published versioned image:
 
 ```sh
-docker pull ghcr.io/chard1988/hi10anime-downloader:0.4.0-beta.1
+docker pull ghcr.io/chard1988/hi10anime-downloader:0.4.0-beta.2
 ```
 
 Follow the [unRAID installation and upgrade guide](docs/UNRAID_INSTALL.md) for the template, installation commands, and existing-container updates. You do not need to uninstall the app or delete appdata to upgrade.
