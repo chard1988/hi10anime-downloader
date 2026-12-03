@@ -37,6 +37,8 @@ jobs:
         run: docker run --rm --shm-size=1g --entrypoint python -v "$PWD/tests:/tests:ro" hi10-downloader:beta /tests/e2e.py
       - name: Reconciliation, storage and catalog UI fixture
         run: docker run --rm --shm-size=1g --entrypoint python -v "$PWD/tests:/tests:ro" hi10-downloader:beta /tests/e2e_reconciliation.py
+      - name: Disabled project download UI fixture
+        run: docker run --rm --shm-size=1g --entrypoint python -v "$PWD/tests:/tests:ro" hi10-downloader:beta /tests/e2e_disabled_projects.py
       - name: Existing-session extension fixture
         run: docker run --rm --shm-size=1g --entrypoint python -v "$PWD/tests:/tests:ro" -v "$PWD/browser-extension:/browser-extension:ro" hi10-downloader:beta /tests/e2e_session_export.py
       - name: Sandboxed browser host compatibility

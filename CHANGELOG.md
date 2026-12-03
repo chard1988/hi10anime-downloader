@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Add persistent project download disabling and enabling from Downloads, retaining
+  queue entries and skipping disabled groups in manual, scheduled and monitor starts.
+
 ## 0.4.0b2 — 2026-12-01 testing prerelease
 
 - Add a Remove Projects dropdown with all/selected removal, reviewed selection,

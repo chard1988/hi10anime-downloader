@@ -11,6 +11,7 @@ import {
   Save,
   Settings2,
   ShieldOff,
+  Pause,
   Square,
   Trash2,
 } from 'lucide-react'
@@ -127,6 +128,15 @@ export function DownloadsPage({
             {row.id in query.groups ? <ChevronDown /> : <ChevronRight />}
             {row.original.title}
           </Button>
+        ),
+      },
+      {
+        id: 'downloadEnabled',
+        header: 'Downloads',
+        cell: ({ row }) => (
+          <Badge variant={row.original.download_disabled ? 'outline' : 'secondary'}>
+            {row.original.download_disabled ? 'Disabled' : 'Enabled'}
+          </Badge>
         ),
       },
       { accessorKey: 'count', header: 'Files' },
@@ -494,6 +504,37 @@ export function DownloadsPage({
           )}
           Remove selected projects
         </Button>
+        {[false, true].map((enabled) => (
+          <Button
+            key={String(enabled)}
+            size="sm"
+            variant="outline"
+            disabled={!selectedGroups.length || busy}
+            onClick={async () => {
+              if (
+                await app.action(
+                  '/api/downloads/projects/enabled',
+                  { ids: selectedGroups, enabled },
+                  enabled
+                    ? 'Selected project downloads enabled'
+                    : 'Selected project downloads disabled; queue entries retained',
+                )
+              ) {
+                setGroupSelection({})
+                setSelection({})
+              }
+            }}
+          >
+            {app.pending?.path === '/api/downloads/projects/enabled' ? (
+              <Loader2 className="animate-spin" />
+            ) : enabled ? (
+              <Play />
+            ) : (
+              <Pause />
+            )}
+            {enabled ? 'Enable selected projects' : 'Disable selected projects'}
+          </Button>
+        ))}
         <Button
           size="sm"
           variant="outline"

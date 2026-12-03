@@ -388,11 +388,11 @@ class Application(RuntimeState):
             cached = self._queue_groups_cache.get(cache_key)
             if cached is None:
                 filtered = [e for e in self.items if (download_filter == 'all' or e['status'] == download_filter or
-                            download_filter == 'superseded' and e['status'] in {'queued', 'failed', 'interrupted'} and not self.entry_eligible(e))
+                            download_filter == 'superseded' and not self.downloads_disabled(e) and e['status'] in {'queued', 'failed', 'interrupted'} and not self.entry_eligible(e))
                             and (not search or search in e.get('filename', '').casefold() or search in e.get('project', '').casefold())]
                 groups = {}
                 for entry in filtered:
-                    group_id = entry.get('project_id') or ident(entry.get('project_url') or entry.get('project', 'Unknown project'))
+                    group_id = self.queue_group_id(entry)
                     if group_id not in groups:
                         title = entry.get('project', 'Unknown project').split(' / ')[0]
                         try:
@@ -423,13 +423,16 @@ class Application(RuntimeState):
                 public = {k: v for k, v in entry.items() if k in {'id', 'project', 'filename', 'status', 'bytes', 'total', 'message'}}
                 if self.reconciliation is not None and entry['status'] in {'queued', 'failed', 'interrupted'} and not self.entry_eligible(entry):
                     public['held_reason'] = 'Superseded by the current selection, already satisfied, or held for local file review. Open Library tools.'
-                public['group_id'] = entry.get('project_id') or ident(entry.get('project_url') or entry.get('project', 'Unknown project'))
+                public['group_id'] = self.queue_group_id(entry)
+                public['download_disabled'] = self.downloads_disabled(entry)
+                if public['download_disabled'] and entry['status'] != 'complete':
+                    public['held_reason'] = 'Downloads disabled for this project. Enable the project to resume.'
                 if entry.get('folder') and entry.get('filename'):
                     public['destination'] = str(self.output.absolute() / entry['folder'] / entry.get('file', {}).get('subfolder', '') / entry['filename'])
                 downloads.append(public)
             public_groups = [{'id': g['id'], 'title': g['title'], 'count': len(g['items']),
                               'loaded': g['id'] in group_pages, 'page': pages[g['id']],
-                              'failed': g['failed'], 'complete': g['complete']} for g in page_groups]
+                              'failed': g['failed'], 'complete': g['complete'], 'download_disabled': g['id'] in self.catalog.get('disabled_download_projects', [])} for g in page_groups]
             unchanged = known_library_version == self.library_version
             delta = (known_library_version is not None and not unchanged and known_library_version >= self._full_revision
                      and self._changes and known_library_version >= self._changes[0][0] - 1)
@@ -592,7 +595,16 @@ class Application(RuntimeState):
             self.save_queue()
             return {'added': added, 'pending': self.pending_count()}
 
+    @staticmethod
+    def queue_group_id(entry):
+        return entry.get('project_id') or ident(entry.get('project_url') or entry.get('project', 'Unknown project'))
+
+    def downloads_disabled(self, entry):
+        return self.queue_group_id(entry) in self.catalog.get('disabled_download_projects', [])
+
     def entry_eligible(self, entry):
+        if self.downloads_disabled(entry):
+            return False
         if self.reconciliation is None:
             return True
         from .content_identity import content_id, selection_group_id
@@ -659,7 +671,7 @@ class Application(RuntimeState):
         from concurrent.futures import ThreadPoolExecutor
         from queue import Queue, Empty
         from .transfers import BandwidthBudget
-        targets = list(targets if targets is not None else self.items)
+        targets = [entry for entry in (targets if targets is not None else self.items) if not self.downloads_disabled(entry)]
         if self.reconciliation is not None:
             targets = [entry for entry in targets if entry['status'] != 'complete' and self.entry_eligible(entry)]
         with self.lock:
@@ -748,7 +760,7 @@ class Application(RuntimeState):
                             received = size
                             entry.update(bytes=size, total=total)
                     with self.lock:
-                        if self.reconciliation is not None and not self.entry_eligible(entry):
+                        if self.downloads_disabled(entry) or (self.reconciliation is not None and not self.entry_eligible(entry)):
                             self.download_job['done'] += 1
                             continue
                         item = entry.get('file', {})  # Capture after any concurrent scan's URL refresh.
@@ -951,7 +963,7 @@ class Application(RuntimeState):
                 if not isinstance(ids, list) or not ids or any(not isinstance(pid, str) for pid in ids):
                     raise ValueError('Select queue projects first.')
                 def group_id(entry):
-                    return entry.get('project_id') or ident(entry.get('project_url') or entry.get('project', 'Unknown project'))
+                    return self.queue_group_id(entry)
                 ids = set(ids)
                 if not ids.issubset({group_id(entry) for entry in self.items}):
                     raise ValueError('Some selected projects are no longer queued. Clear the selection and try again.')
@@ -986,7 +998,19 @@ class Application(RuntimeState):
                     self.start_downloads()
                 return {}
             self.idle(include_download=path != '/api/scan')
-            if path == '/api/downloads/edit-url':
+            if path == '/api/downloads/projects/enabled':
+                ids, enabled = data.get('ids'), data.get('enabled')
+                if not isinstance(ids, list) or not ids or len(ids) > 10000 or any(not isinstance(pid, str) for pid in ids) or type(enabled) is not bool:
+                    raise ValueError('Select queue projects and choose enable or disable.')
+                stored = set(self.catalog.get('disabled_download_projects', []))
+                known = {self.queue_group_id(entry) for entry in self.items} | stored
+                if not set(ids).issubset(known):
+                    raise ValueError('Some selected projects are no longer in the queue. Clear the selection and try again.')
+                self.catalog['disabled_download_projects'] = sorted(stored.difference(ids) if enabled else stored.union(ids))
+                self._eligibility_cache.clear()
+                self._queue_groups_cache.clear()
+                self.write_index()
+            elif path == '/api/downloads/edit-url':
                 entry = next((e for e in self.items if e.get('id') == data.get('id')), None)
                 if entry is None or entry['status'] not in {'queued', 'failed', 'interrupted'}:
                     raise ValueError('Choose a queued, failed, or interrupted item. Stop the batch before editing links.')
