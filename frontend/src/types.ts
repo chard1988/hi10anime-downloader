@@ -34,6 +34,7 @@ export type Job = {
   project_ids?: string[]
 }
 export type QueueItem = {
+  download_disabled?: boolean
   held_reason?: string
   id: string
   group_id: string
@@ -46,6 +47,7 @@ export type QueueItem = {
   destination?: string
 }
 export type QueueGroup = {
+  download_disabled?: boolean
   id: string
   title: string
   count: number

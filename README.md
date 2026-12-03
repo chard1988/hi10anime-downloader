@@ -376,6 +376,12 @@ To remove only certain projects, check their rows and choose **Remove Projects â
 
 No replacement becomes active merely because staging starts. This is useful when you want a fresh scan without first showing an empty library. Try a limited reconciliation pilot before a full-library rebuild.
 
+## Skip project downloads without removing the queue
+
+On **Downloads**, check the project group rows and choose **Disable selected projects**. The entire project queue, including files on other item pages, stays visible with a **Disabled** badge. Failed entries keep their actual errors and progress. Start downloads, Start selected, Retry, schedules and automatic monitoring downloads skip disabled projects, including files added to their queues later. The setting survives restarts.
+
+To resume eligibility, check those groups and choose **Enable selected projects**. Existing scan settings and completed files remain unchanged. Scans continue to work; **Exclude selected projects** is the separate action that excludes library projects and removes unfinished queue entries. Stop an active scan or batch before changing download enablement.
+
 ## Background work, stopping, and restarts
 
 | Situation | Behavior |

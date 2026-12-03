@@ -120,3 +120,38 @@ describe('removing selected queue projects', () => {
     expect(button.querySelector('.animate-spin')).not.toBeNull()
   })
 })
+
+describe('disabling selected project downloads', () => {
+  it('disables complete project groups including orphan groups and clears selection after success', async () => {
+    const user = userEvent.setup()
+    const { action } = setup()
+    const disable = screen.getByRole('button', { name: 'Disable selected projects' })
+    expect(disable).toBeDisabled()
+    await user.click(screen.getByRole('checkbox', { name: 'Select all queue projects on page' }))
+    await user.click(disable)
+    expect(action).toHaveBeenCalledExactlyOnceWith(
+      '/api/downloads/projects/enabled',
+      { ids: ['included', 'excluded', 'unknown'], enabled: false },
+      'Selected project downloads disabled; queue entries retained',
+    )
+    expect(disable).toBeDisabled()
+  })
+  it('enables selected projects without requiring an account session', async () => {
+    const user = userEvent.setup()
+    const { action } = setup({ session: { connected: false } as AppState['session'] })
+    await user.click(screen.getByRole('checkbox', { name: 'Select project Unknown' }))
+    await user.click(screen.getByRole('button', { name: 'Enable selected projects' }))
+    expect(action).toHaveBeenCalledWith(
+      '/api/downloads/projects/enabled',
+      { ids: ['unknown'], enabled: true },
+      expect.any(String),
+    )
+  })
+  it('blocks changes during a running download batch', async () => {
+    const user = userEvent.setup()
+    setup({ download_job: { running: true } as AppState['download_job'] })
+    await user.click(screen.getByRole('checkbox', { name: 'Select project Included' }))
+    expect(screen.getByRole('button', { name: 'Disable selected projects' })).toBeDisabled()
+    expect(screen.getByRole('button', { name: 'Enable selected projects' })).toBeDisabled()
+  })
+})

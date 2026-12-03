@@ -135,7 +135,7 @@ class ProjectMonitoring:
                     e['id'] for e in app.items if e.get('monitor_auto') and not e.get('monitor_attempted')
                     and e['status'] in {'queued', 'interrupted'}
                     and e.get('project_id') in self.state['projects'] and e.get('project_id') in available
-                    and e.get('project_id') not in excluded
+                    and e.get('project_id') not in excluded and not app.downloads_disabled(e)
                 }
                 if pending:
                     self.retry_after = now + 300  # Back off if verification fails before any file starts.

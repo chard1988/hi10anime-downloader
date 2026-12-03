@@ -14,7 +14,7 @@ def catalog(value):
     if not mapping(value) or value.get('schema_version', 1) not in {1, 2}:
         return False
     projects = value.get('projects')
-    return isinstance(projects, list) and all(project(p) for p in projects) and len({p['id'] for p in projects}) == len(projects) and isinstance(value.get('excluded_ids', []), list)
+    return isinstance(projects, list) and all(project(p) for p in projects) and len({p['id'] for p in projects}) == len(projects) and isinstance(value.get('excluded_ids', []), list) and isinstance(value.get('disabled_download_projects', []), list) and all(isinstance(pid, str) for pid in value.get('disabled_download_projects', []))
 
 
 def queue(value):
