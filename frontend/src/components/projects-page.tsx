@@ -46,7 +46,10 @@ export function ProjectsPage({ app, onDownloads }: { app: Application; onDownloa
           (filter === 'all' ||
             (filter === 'excluded' && p.excluded) ||
             (filter === 'monitored' && p.monitored && !p.excluded) ||
-            (filter === 'ready' && !p.excluded && (p.eligible_missing ?? p.remaining ?? 0) > 0) ||
+            (filter === 'ready' &&
+              !p.excluded &&
+              (p.complete || 0) === 0 &&
+              (p.eligible_missing ?? p.remaining ?? 0) > 0) ||
             (filter === 'partial' && (p.complete || 0) > 0 && (p.remaining || 0) > 0) ||
             (filter === 'unscanned' && !p.scanned) ||
             (filter === 'complete' &&

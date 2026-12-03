@@ -155,3 +155,79 @@ describe('project completion status', () => {
     expect(screen.queryByRole('link', { name: 'Finished series' })).not.toBeInTheDocument()
   })
 })
+
+describe('ready project filter', () => {
+  it('excludes partially downloaded projects even when they have eligible missing files', async () => {
+    const user = userEvent.setup()
+    const app = {
+      state: {
+        ...state,
+        projects: [
+          {
+            ...project,
+            id: 'ready',
+            title: 'Ready series',
+            count: 14,
+            complete: 0,
+            remaining: 14,
+            eligible_missing: 14,
+          },
+          {
+            ...project,
+            id: 'legacy-ready',
+            title: 'Ready without eligibility count',
+            count: 2,
+            complete: 0,
+            remaining: 2,
+          },
+          {
+            ...project,
+            id: 'partial',
+            title: 'Partial series',
+            count: 14,
+            complete: 13,
+            remaining: 1,
+            eligible_missing: 1,
+          },
+          {
+            ...project,
+            id: 'legacy-partial',
+            title: 'Partial without eligibility count',
+            count: 14,
+            complete: 13,
+            remaining: 1,
+          },
+          { ...project, id: 'excluded', title: 'Excluded series', excluded: true },
+          {
+            ...project,
+            id: 'done',
+            title: 'Finished series',
+            count: 14,
+            complete: 14,
+            remaining: 0,
+          },
+        ],
+      },
+      busy: false,
+      pending: null,
+      action: vi.fn(),
+    } as unknown as Application
+    render(
+      <TooltipProvider>
+        <ProjectsPage app={app} onDownloads={() => {}} />
+      </TooltipProvider>,
+    )
+    await user.click(screen.getByRole('combobox', { name: 'Filter projects' }))
+    await user.click(screen.getByRole('option', { name: 'Ready to download' }))
+    expect(screen.getByRole('link', { name: 'Ready series' })).toBeVisible()
+    expect(screen.getByRole('link', { name: 'Ready without eligibility count' })).toBeVisible()
+    for (const name of [
+      'Partial series',
+      'Partial without eligibility count',
+      'Excluded series',
+      'Finished series',
+    ]) {
+      expect(screen.queryByRole('link', { name })).not.toBeInTheDocument()
+    }
+  })
+})

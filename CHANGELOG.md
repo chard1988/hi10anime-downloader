@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Exclude partially downloaded projects from the Ready to download status filter.
+
 - Add persistent project download disabling and enabling from Downloads, retaining
   queue entries and skipping disabled groups in manual, scheduled and monitor starts.
 
